@@ -17,6 +17,7 @@ from medicalbooking.modules.clinical.application.ports import (
     ClinicalStore,
     NewReference,
     NewRule,
+    ReferenceDetailView,
     ReferenceView,
     RuleView,
 )
@@ -102,6 +103,14 @@ class KnowledgeService:
             raise NotFound("Analyte not found")
         estados = (estado,) if estado is not None else ESTADOS_ORDERED
         return self._store.list_references(analito_id, estados)
+
+    def get_reference(self, actor: AccessProfile, reference_id: str) -> ReferenceDetailView:
+        """One reference with its analyte and source, for the validator's review."""
+        _require_any(actor, PERM_VALIDATE, PERM_ADMIN)
+        detail = self._store.get_reference(reference_id)
+        if detail is None:
+            raise NotFound("Reference not found")
+        return detail
 
     # ---------- drafts ----------
 

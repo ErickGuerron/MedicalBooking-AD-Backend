@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from medicalbooking.modules.clinical.application.knowledge import KnowledgeService
+from medicalbooking.modules.clinical.application.ports import ReferenceDetailView
 from medicalbooking.modules.clinical.domain.evaluation import CriterionSpec
 from medicalbooking.modules.clinical.domain.references import Reference
 from medicalbooking.modules.identity.application.ports import AccessProfile
@@ -85,6 +86,7 @@ class FakeStore:
         self.rule_queries: list[tuple[str, ...]] = []
         self.reference_queries: list[tuple[str | None, tuple[str, ...]]] = []
         self.validated_queries: list[tuple[str, date]] = []
+        self.detail_queries: list[str] = []
         self.created: list[object] = []
 
     def analyte_exists(self, analito_id: str) -> bool:
@@ -112,6 +114,23 @@ class FakeStore:
             for row in self.references
             if row.estado == "VALIDADA" and row.analito_id == analito_id
         ]
+
+    def get_reference(self, reference_id: str):
+        self.detail_queries.append(reference_id)
+        for row in self.references:
+            if row.reference.id == reference_id:
+                return ReferenceDetailView(
+                    reference=row.reference,
+                    estado=row.estado,
+                    analito_nombre="Analito de prueba",
+                    analito_unidad="g/dL",
+                    fuente_codigo="NHANES",
+                    fuente_nombre="NHANES 2021-2023",
+                    fuente_organizacion="CDC",
+                    fuente_url=None,
+                    validado_en=None,
+                )
+        return None
 
     def create_rule(self, command, now: datetime) -> int:
         self.created.append(command)
@@ -300,3 +319,34 @@ def test_the_validated_ranges_on_a_date_are_unchanged_for_a_reader() -> None:
 
     assert [reference.id for reference in references] == ["ref-VALIDADA-1"]
     assert store.validated_queries == [(ANALYTE, date(2026, 11, 11))]
+
+
+# ---------- review: one reference with its detail ----------
+
+
+def test_a_validator_gets_one_reference_with_its_analyte_and_source() -> None:
+    store = FakeStore(references=[_reference("BORRADOR")])
+    detail = service(store).get_reference(VALIDATOR, "ref-BORRADOR-1")
+
+    assert detail.reference.id == "ref-BORRADOR-1"
+    assert detail.estado == "BORRADOR"
+    assert detail.analito_nombre == "Analito de prueba"
+    assert detail.fuente_nombre == "NHANES 2021-2023"
+
+
+def test_an_administrator_gets_one_reference_too() -> None:
+    store = FakeStore(references=[_reference("VALIDADA")])
+    assert service(store).get_reference(ADMIN, "ref-VALIDADA-1").estado == "VALIDADA"
+
+
+def test_a_reader_cannot_get_a_reference_and_no_query_runs() -> None:
+    store = FakeStore(references=[_reference("VALIDADA")])
+    with pytest.raises(Forbidden):
+        service(store).get_reference(READER, "ref-VALIDADA-1")
+    assert store.detail_queries == []
+
+
+def test_an_unknown_reference_is_not_found() -> None:
+    store = FakeStore(references=[_reference("BORRADOR")])
+    with pytest.raises(NotFound):
+        service(store).get_reference(VALIDATOR, "no-existe")
