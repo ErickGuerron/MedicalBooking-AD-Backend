@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import secrets
 import string
 import uuid
@@ -33,6 +34,7 @@ from medicalbooking.shared.domain.demographics import parse_birth_date, validate
 from medicalbooking.shared.domain.errors import (
     Conflict,
     Forbidden,
+    NotFound,
     Unauthenticated,
     ValidationFailed,
 )
@@ -274,7 +276,7 @@ class IdentityService:
         """
         if PERM_USERS_ADMIN not in actor.permissions:
             raise Forbidden("Access to this resource is not allowed")
-        normalized = _normalize_email(email)
+        normalized, first_name, last_name = _account_fields(email, first_name, last_name)
         unique_roles = tuple(sorted(set(roles)))
         if not unique_roles or not set(unique_roles) <= ASSIGNABLE_ROLES:
             raise ValidationFailed(
@@ -361,7 +363,8 @@ class IdentityService:
         ):
             state = self.password_reset_status(token)
             raise ValidationFailed(
-                VERIFICATION_FAILED, code=state if state in {"USED", "EXPIRED"} else "INVALID"
+                VERIFICATION_FAILED,
+                code=state if state in {"USED", "EXPIRED"} else "INVALID",
             )
 
     def _refusal_code(self, token: str) -> str:
@@ -417,6 +420,50 @@ class IdentityService:
             raise Unauthenticated("Authentication required")
         return profile
 
+    def update_user(
+        self,
+        actor: AccessProfile,
+        user_id: str,
+        *,
+        email: str,
+        first_name: str,
+        last_name: str,
+        roles: list[str],
+        professional_registration: str | None = None,
+    ) -> UserSummary:
+        if PERM_USERS_ADMIN not in actor.permissions:
+            raise Forbidden("Access to this resource is not allowed")
+        normalized, first_name, last_name = _account_fields(email, first_name, last_name)
+        unique_roles = tuple(sorted(set(roles)))
+        if not unique_roles or not set(unique_roles) <= ASSIGNABLE_ROLES:
+            raise ValidationFailed("Invalid roles")
+        if actor.user_id.lower() == user_id.lower() and "ADMINISTRADOR" not in unique_roles:
+            raise Conflict("You cannot remove your own administrator role", code="SELF_ADMIN")
+        self._directory.update_user(
+            actor.user_id,
+            user_id,
+            normalized,
+            first_name,
+            last_name,
+            unique_roles,
+            professional_registration,
+        )
+        user = self._directory.find_user(user_id)
+        if user is None:
+            raise NotFound("User not found")
+        return user
+
+    def set_user_active(self, actor: AccessProfile, user_id: str, active: bool) -> UserSummary:
+        if PERM_USERS_ADMIN not in actor.permissions:
+            raise Forbidden("Access to this resource is not allowed")
+        if not active and actor.user_id.lower() == user_id.lower():
+            raise Conflict("You cannot deactivate your own account", code="SELF_ADMIN")
+        self._directory.set_user_active(actor.user_id, user_id, active)
+        user = self._directory.find_user(user_id)
+        if user is None:
+            raise NotFound("User not found")
+        return user
+
     def list_users(self, actor: AccessProfile, *, limit: int, offset: int) -> list[UserSummary]:
         if PERM_USERS_ADMIN not in actor.permissions:
             raise Forbidden("Access to this resource is not allowed")
@@ -441,3 +488,18 @@ def _professional_registration(roles: tuple[str, ...], registration: str | None)
 def _token_hash(token: str) -> str:
     """Tokens are stored only as SHA-256 hashes, so a database leak does not expose live links."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _account_fields(email: str, first_name: str, last_name: str) -> tuple[str, str, str]:
+    # Reject whitespace rather than silently changing the address supplied to the API.
+    if len(email) > 255 or not re.fullmatch(
+        r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}", email
+    ):
+        raise ValidationFailed("Invalid email: spaces are not allowed")
+    names = (first_name.strip(), last_name.strip())
+    for name in names:
+        if len(name) > 100 or not re.fullmatch(
+            r"[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]+(?: [a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]+)*", name
+        ):
+            raise ValidationFailed("Invalid name: use letters and single spaces between words")
+    return email.lower(), *names

@@ -19,8 +19,9 @@ from medicalbooking.modules.identity.domain.policies import (
     LOCK_DURATION,
     MAX_FAILED_LOGINS,
 )
-from medicalbooking.shared.domain.errors import Conflict, ValidationFailed
+from medicalbooking.shared.domain.errors import Conflict, NotFound, ValidationFailed
 from medicalbooking.shared.infrastructure.outbox import append_outbox
+from medicalbooking.shared.infrastructure.sql_errors import is_unique_violation
 
 
 def _canonical(value: object) -> str:
@@ -190,6 +191,121 @@ class SqlUserDirectory:
 
     def create_user(self, new_user: NewUser) -> None:
         self._create(new_user, verification=None)
+
+    def update_user(
+        self,
+        actor_id: str,
+        user_id: str,
+        email: str,
+        first_name: str,
+        last_name: str,
+        roles: tuple[str, ...],
+        registration: str | None,
+    ) -> None:
+        try:
+            with self._engine.begin() as conn:
+                _lock_user(conn, user_id)
+                if (
+                    conn.execute(
+                        text("SELECT id FROM usuarios WHERE email = :email AND id <> :u"),
+                        {"email": email, "u": user_id},
+                    ).first()
+                    is not None
+                ):
+                    raise Conflict("Email already registered", code="EMAIL_DUPLICATE")
+                conn.execute(
+                    text(
+                        "UPDATE usuarios SET email = :email, nombre = :first, apellido = :last, "
+                        "actualizado_en = SYSUTCDATETIME() WHERE id = :u"
+                    ),
+                    {
+                        "u": user_id,
+                        "email": email,
+                        "first": first_name,
+                        "last": last_name,
+                    },
+                )
+                role_ids = []
+                for role in roles:
+                    role_id = conn.execute(
+                        text("SELECT id FROM roles WHERE nombre = :r"), {"r": role}
+                    ).scalar()
+                    if role_id is None:
+                        raise ValidationFailed("Unknown role")
+                    role_ids.append(role_id)
+                if "MEDICO" in roles:
+                    doctor = conn.execute(
+                        text("SELECT id FROM medicos WHERE usuario_id = :u"),
+                        {"u": user_id},
+                    ).scalar()
+                    if doctor is None:
+                        value = (registration or "").strip()
+                        if not value or len(value) > 80:
+                            raise ValidationFailed(
+                                "A new MEDICO profile needs registro_profesional"
+                            )
+                        conn.execute(
+                            text(
+                                "INSERT INTO medicos "
+                                "(id, usuario_id, registro_profesional, duracion_cita_min, activo) "
+                                "VALUES (NEWID(), :u, :r, :minutes, 1)"
+                            ),
+                            {
+                                "u": user_id,
+                                "r": value,
+                                "minutes": DEFAULT_APPOINTMENT_MINUTES,
+                            },
+                        )
+                # Profiles are retained when their role is removed: clinical references survive.
+                if "PACIENTE" in roles:
+                    conn.execute(
+                        text(
+                            "IF NOT EXISTS (SELECT 1 FROM pacientes WHERE usuario_id = :u) "
+                            "INSERT INTO pacientes (id, usuario_id, creado_en) "
+                            "VALUES (NEWID(), :u, SYSUTCDATETIME())"
+                        ),
+                        {"u": user_id},
+                    )
+                conn.execute(
+                    text("DELETE FROM usuarios_roles WHERE usuario_id = :u"),
+                    {"u": user_id},
+                )
+                for role_id in role_ids:
+                    conn.execute(
+                        text("INSERT INTO usuarios_roles (usuario_id, rol_id) VALUES (:u, :r)"),
+                        {"u": user_id, "r": role_id},
+                    )
+                _sync_doctor_status(conn, user_id)
+                _record_user_change(conn, actor_id, user_id, "editar")
+        except IntegrityError as error:
+            if is_unique_violation(str(error.orig)):
+                raise Conflict(
+                    "Email or professional registration already registered",
+                    code="USER_DUPLICATE",
+                ) from None
+            raise
+
+    def set_user_active(self, actor_id: str, user_id: str, active: bool) -> None:
+        with self._engine.begin() as conn:
+            _lock_user(conn, user_id)
+            conn.execute(
+                text(
+                    "UPDATE usuarios SET estado = :state, actualizado_en = SYSUTCDATETIME() "
+                    "WHERE id = :u"
+                ),
+                {"u": user_id, "state": "ACTIVO" if active else "INACTIVO"},
+            )
+            if not active:
+                # An old activation email must never undo an administrator's deactivation.
+                conn.execute(
+                    text(
+                        "UPDATE verificaciones_correo SET expira_en = SYSUTCDATETIME() "
+                        "WHERE usuario_id = :u AND expira_en > SYSUTCDATETIME()"
+                    ),
+                    {"u": user_id},
+                )
+            _sync_doctor_status(conn, user_id)
+            _record_user_change(conn, actor_id, user_id, "activar" if active else "desactivar")
 
     def find_user(self, user_id: str) -> UserSummary | None:
         with self._engine.connect() as conn:
@@ -480,7 +596,8 @@ class SqlUserDirectory:
                 paciente_id: str | None = None
                 for role in new_user.roles:
                     role_id = conn.execute(
-                        text("SELECT id FROM roles WHERE nombre = :nombre"), {"nombre": role}
+                        text("SELECT id FROM roles WHERE nombre = :nombre"),
+                        {"nombre": role},
                     ).scalar()
                     if role_id is None:
                         raise ValidationFailed(f"Unknown role: {role}")
@@ -519,7 +636,11 @@ class SqlUserDirectory:
                             "VALUES (NEWID(), :u, :hash, SYSUTCDATETIME(), "
                             "DATEADD(HOUR, :horas, SYSUTCDATETIME()))"
                         ),
-                        {"u": new_user.user_id, "hash": token_hash, "horas": valid_hours},
+                        {
+                            "u": new_user.user_id,
+                            "hash": token_hash,
+                            "horas": valid_hours,
+                        },
                     )
                 append_outbox(
                     conn,
@@ -527,7 +648,10 @@ class SqlUserDirectory:
                     str(new_user.user_id),
                     "usuario.creado",
                     {
-                        "usuario": {"id": str(new_user.user_id), "estado": new_user.status},
+                        "usuario": {
+                            "id": str(new_user.user_id),
+                            "estado": new_user.status,
+                        },
                         "roles": sorted(role_ids),
                         "paciente": (
                             None
@@ -560,4 +684,66 @@ def _insert_medico(conn: Connection, new_user: NewUser) -> None:
             "registro": new_user.professional_registration,
             "minutos": DEFAULT_APPOINTMENT_MINUTES,
         },
+    )
+
+
+def _lock_user(conn: Connection, user_id: str) -> None:
+    if (
+        conn.execute(
+            text("SELECT id FROM usuarios WITH (UPDLOCK, ROWLOCK) WHERE id = :u"),
+            {"u": user_id},
+        ).first()
+        is None
+    ):
+        raise NotFound("User not found")
+
+
+def _record_user_change(conn: Connection, actor_id: str, user_id: str, action: str) -> None:
+    now = datetime.now(UTC).replace(tzinfo=None)
+    user = conn.execute(text("SELECT estado FROM usuarios WHERE id = :u"), {"u": user_id}).one()
+    roles = list(
+        conn.execute(
+            text("SELECT rol_id FROM usuarios_roles WHERE usuario_id = :u ORDER BY rol_id"),
+            {"u": user_id},
+        ).scalars()
+    )
+    patient = conn.execute(
+        text("SELECT id FROM pacientes WHERE usuario_id = :u"), {"u": user_id}
+    ).scalar()
+    payload = {
+        "usuario": {"id": user_id, "estado": user.estado},
+        "roles": roles,
+        "paciente": None,
+    }
+    if patient is not None:
+        names = conn.execute(
+            text("SELECT nombre, apellido FROM usuarios WHERE id = :u"), {"u": user_id}
+        ).one()
+        payload["paciente"] = {
+            "id": _canonical(patient),
+            "usuario_id": user_id,
+            "nombre": names.nombre,
+            "apellido": names.apellido,
+        }
+    append_outbox(conn, "usuario", user_id, "usuario.actualizado", payload, now)
+    conn.execute(
+        text(
+            "INSERT INTO auditoria_accesos "
+            "(id, usuario_id, entidad, entidad_id, accion, fecha_evento, resultado) "
+            "VALUES (NEWID(), :actor, 'usuario', :u, :action, :now, 'OK')"
+        ),
+        {"actor": actor_id, "u": user_id, "action": action, "now": now},
+    )
+
+
+def _sync_doctor_status(conn: Connection, user_id: str) -> None:
+    conn.execute(
+        text(
+            "UPDATE medicos SET activo = CASE WHEN EXISTS ("
+            "SELECT 1 FROM usuarios u JOIN usuarios_roles ur ON ur.usuario_id = u.id "
+            "JOIN roles r ON r.id = ur.rol_id "
+            "WHERE u.id = :u AND u.estado = 'ACTIVO' AND r.nombre = 'MEDICO') "
+            "THEN 1 ELSE 0 END WHERE usuario_id = :u"
+        ),
+        {"u": user_id},
     )

@@ -12,6 +12,8 @@ from medicalbooking.modules.identity.presentation.routes import (
     CreateUserRequest,
     LoginRequest,
     RegisterRequest,
+    UpdateUserRequest,
+    UserStatusRequest,
 )
 
 _PROBLEM_CONTENT = {
@@ -82,7 +84,10 @@ def identity_fragment() -> dict[str, Any]:
                                     "additionalProperties": False,
                                     "required": ["current_password", "new_password"],
                                     "properties": {
-                                        "current_password": {"type": "string", "minLength": 1},
+                                        "current_password": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                        },
                                         "new_password": {
                                             "type": "string",
                                             "minLength": 12,
@@ -170,6 +175,56 @@ def identity_fragment() -> dict[str, Any]:
                     },
                 },
             },
+            "/api/v1/users/{user_id}": {
+                "put": {
+                    "tags": ["Identity"],
+                    "operationId": "updateUser",
+                    "summary": "Edit account names, email and roles (administrator)",
+                    "security": _BEARER,
+                    "parameters": [
+                        {
+                            "name": "user_id",
+                            "in": "path",
+                            "required": True,
+                            "schema": {"type": "string", "format": "uuid"},
+                        }
+                    ],
+                    "requestBody": _json_body("UpdateUserRequest"),
+                    "responses": {
+                        "200": _json_response("Updated account", "UserSummary"),
+                        "401": _problem("Authentication required"),
+                        "403": _problem("Administrator required"),
+                        "404": _problem("User not found"),
+                        "409": _problem("Duplicate email/registration or own admin role removal"),
+                        "422": _problem("Invalid fields"),
+                    },
+                }
+            },
+            "/api/v1/users/{user_id}/status": {
+                "patch": {
+                    "tags": ["Identity"],
+                    "operationId": "setUserActive",
+                    "summary": "Activate or logically deactivate an account (administrator)",
+                    "security": _BEARER,
+                    "parameters": [
+                        {
+                            "name": "user_id",
+                            "in": "path",
+                            "required": True,
+                            "schema": {"type": "string", "format": "uuid"},
+                        }
+                    ],
+                    "requestBody": _json_body("UserStatusRequest"),
+                    "responses": {
+                        "200": _json_response("Account status", "UserSummary"),
+                        "401": _problem("Authentication required"),
+                        "403": _problem("Administrator required"),
+                        "404": _problem("User not found"),
+                        "409": _problem("Cannot deactivate own account"),
+                        "422": _problem("Invalid fields"),
+                    },
+                }
+            },
             "/api/v1/auth/register": {
                 "post": {
                     "tags": ["Identity"],
@@ -215,6 +270,8 @@ def identity_fragment() -> dict[str, Any]:
             "schemas": {
                 "LoginRequest": LoginRequest.model_json_schema(),
                 "CreateUserRequest": CreateUserRequest.model_json_schema(),
+                "UpdateUserRequest": UpdateUserRequest.model_json_schema(),
+                "UserStatusRequest": UserStatusRequest.model_json_schema(),
                 "RegisterRequest": RegisterRequest.model_json_schema(),
                 "RegistrationAccepted": {
                     "type": "object",
@@ -237,7 +294,14 @@ def identity_fragment() -> dict[str, Any]:
                 },
                 "MeResponse": {
                     "type": "object",
-                    "required": ["id", "roles", "permissions", "nombre", "apellido", "correo"],
+                    "required": [
+                        "id",
+                        "roles",
+                        "permissions",
+                        "nombre",
+                        "apellido",
+                        "correo",
+                    ],
                     "properties": {
                         "id": {"type": "string", "format": "uuid"},
                         "roles": {"type": "array", "items": {"type": "string"}},
@@ -254,7 +318,14 @@ def identity_fragment() -> dict[str, Any]:
                 },
                 "UserSummary": {
                     "type": "object",
-                    "required": ["id", "email", "nombres", "apellidos", "activo", "roles"],
+                    "required": [
+                        "id",
+                        "email",
+                        "nombres",
+                        "apellidos",
+                        "activo",
+                        "roles",
+                    ],
                     "properties": {
                         "id": {"type": "string", "format": "uuid"},
                         "email": {"type": "string"},
