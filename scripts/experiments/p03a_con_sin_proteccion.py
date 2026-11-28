@@ -67,7 +67,7 @@ def con_proteccion(
     barrier.wait()
     try:
         cur = cn.execute(
-            "UPDATE dbo.exp_horarios SET estado='RESERVADO' " "WHERE id=? AND estado='DISPONIBLE'",
+            "UPDATE dbo.exp_horarios SET estado='RESERVADO' WHERE id=? AND estado='DISPONIBLE'",
             horario,
         )
         if cur.rowcount != 1:
