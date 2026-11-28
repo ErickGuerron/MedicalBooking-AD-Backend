@@ -24,6 +24,7 @@ from medicalbooking.modules.clinical.application.ports import (
     NewRule,
     OrderForEvaluation,
     ProposalView,
+    ReferenceDetailView,
     ReferenceView,
     RuleView,
     ShadowEditView,
@@ -68,6 +69,16 @@ _LIST_REFERENCES_OF_ANALYTE = text(
     "fecha_fin, estado FROM conocimiento_referencias WHERE estado IN :estados AND analito_id = :a "
     "ORDER BY analito_id, fecha_inicio"
 ).bindparams(bindparam("estados", expanding=True))
+_GET_REFERENCE = text(
+    "SELECT r.id, r.analito_id, r.version, r.unidad, r.referencia_min, r.referencia_max, "
+    "r.sexo_aplicable, r.edad_min_dias, r.edad_max_dias, r.metodo_analitico, r.tipo_muestra, "
+    "r.contexto, r.fecha_inicio, r.fecha_fin, r.estado, r.validado_en, "
+    "a.nombre AS analito_nombre, a.unidad AS analito_unidad, f.codigo AS fuente_codigo, "
+    "f.nombre AS fuente_nombre, f.organizacion AS fuente_organizacion, f.url AS fuente_url "
+    "FROM conocimiento_referencias r "
+    "JOIN conocimiento_analitos a ON a.id = r.analito_id "
+    "JOIN conocimiento_fuentes f ON f.id = r.fuente_id WHERE r.id = :r"
+)
 _LIST_RULES = text(
     "SELECT id, codigo, version, nombre, descripcion, tipo, expresion_logica, mensaje_propuesto, "
     "prioridad, estado FROM conocimiento_reglas WHERE estado IN :estados "
@@ -212,6 +223,26 @@ class SqlClinicalStore:
             )
             for row in rows
         ]
+
+    def get_reference(self, reference_id: str) -> ReferenceDetailView | None:
+        guid = _as_guid(reference_id)
+        if guid is None:
+            return None
+        with self._engine.connect() as conn:
+            row = conn.execute(_GET_REFERENCE, {"r": guid}).first()
+        if row is None:
+            return None
+        return ReferenceDetailView(
+            reference=_reference(row),
+            estado=row.estado,
+            analito_nombre=row.analito_nombre,
+            analito_unidad=row.analito_unidad,
+            fuente_codigo=row.fuente_codigo,
+            fuente_nombre=row.fuente_nombre,
+            fuente_organizacion=row.fuente_organizacion,
+            fuente_url=row.fuente_url,
+            validado_en=None if row.validado_en is None else row.validado_en.replace(tzinfo=UTC),
+        )
 
     def list_rules(self, estados: tuple[str, ...]) -> list[RuleView]:
         if not estados:
