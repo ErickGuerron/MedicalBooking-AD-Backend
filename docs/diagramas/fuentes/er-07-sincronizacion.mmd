@@ -1,0 +1,99 @@
+---
+title: "Modelo ER: Sincronización y notificaciones"
+---
+erDiagram
+    EVENTOS_OUTBOX {
+        uniqueidentifier id PK
+        varchar_80 agregado_tipo
+        uniqueidentifier agregado_id
+        varchar_120 tipo_evento
+        nvarchar_max payload
+        int version_evento
+        bigint version_agregado
+        uniqueidentifier correlation_id
+        datetime2 creado_en
+        datetime2 expira_en
+    }
+    DESTINOS_SINCRONIZACION {
+        int id PK
+        varchar_40 codigo UK
+        bit activo
+    }
+    ENTREGAS_EVENTOS {
+        uniqueidentifier id PK
+        uniqueidentifier evento_id FK
+        int destino_id FK
+        varchar_25 estado
+        int intentos
+        datetime2 proximo_intento
+        datetime2 bloqueado_hasta
+        nvarchar_2000 ultimo_error
+        datetime2 entregado_en
+    }
+    SINCRONIZACION_INBOX {
+        uniqueidentifier id PK
+        varchar_40 sistema_origen
+        varchar_150 evento_externo_id
+        varchar_120 tipo_evento
+        varchar_25 estado
+        datetime2 recibido_en
+        datetime2 procesado_en
+        nvarchar_1000 error_detalle
+    }
+    SINCRONIZACION_WATERMARKS {
+        nvarchar_128 tabla PK
+        bigint ultima_version
+        datetime2 actualizado_en
+    }
+    NOTIFICACIONES {
+        uniqueidentifier id PK
+        uniqueidentifier usuario_id FK
+        uniqueidentifier evento_origen_id FK
+        varchar_80 tipo
+        nvarchar_255 destinatario
+        varchar_25 estado
+        varchar_150 clave_idempotencia UK
+        int numero_intentos
+        datetime2 siguiente_intento_en
+        varchar_100 ultimo_error_codigo
+        varchar_255 id_mensaje_externo
+        datetime2 programada_en
+        datetime2 enviada_en
+        datetime2 creada_en
+        timestamp version_fila
+    }
+    NOTIFICACION_INTENTOS {
+        uniqueidentifier id PK
+        uniqueidentifier notificacion_id FK
+        int numero_intento
+        varchar_25 estado
+        varchar_30 codigo_respuesta
+        varchar_100 codigo_error
+        nvarchar_500 descripcion_error
+        varchar_255 id_mensaje_externo
+        datetime2 iniciado_en
+        datetime2 finalizado_en
+    }
+    NOTIFICACION_EVENTOS {
+        uniqueidentifier id PK
+        uniqueidentifier notificacion_id FK
+        uniqueidentifier intento_id FK
+        varchar_150 clave_deduplicacion UK
+        varchar_255 id_evento_externo
+        varchar_40 tipo_evento
+        varchar_100 codigo_error
+        nvarchar_500 descripcion_error
+        char_64 huella_payload
+        datetime2 ocurrido_en
+        datetime2 recibido_en
+    }
+    USUARIOS {
+        uniqueidentifier id PK
+    }
+    DESTINOS_SINCRONIZACION ||--o{ ENTREGAS_EVENTOS : "destino_id"
+    EVENTOS_OUTBOX ||--o{ ENTREGAS_EVENTOS : "evento_id"
+    NOTIFICACION_INTENTOS |o--o{ NOTIFICACION_EVENTOS : "intento_id"
+    NOTIFICACIONES ||--o{ NOTIFICACION_EVENTOS : "notificacion_id"
+    NOTIFICACIONES ||--o{ NOTIFICACION_INTENTOS : "notificacion_id"
+    EVENTOS_OUTBOX |o--o{ NOTIFICACIONES : "evento_origen_id"
+    USUARIOS |o--o{ NOTIFICACIONES : "usuario_id"

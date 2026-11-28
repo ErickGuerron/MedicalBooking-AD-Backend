@@ -1,0 +1,16 @@
+stateDiagram-v2
+    [*] --> SOLICITADA: médico crea la orden o el paciente<br/>solicita un servicio que la requiere
+    SOLICITADA --> EN_PROCESO: laboratorista registra los<br/>primeros valores por analito
+    EN_PROCESO --> EN_PROCESO: registra más resultados<br/>y sube el PDF
+    EN_PROCESO --> COMPLETADA: todas las pruebas<br/>tienen resultado
+    SOLICITADA --> COMPLETADA: todos los resultados<br/>en un solo registro
+    state COMPLETADA {
+        [*] --> sin_confirmar
+        sin_confirmar --> interpretaciones_leidas: se revisa la interpretación<br/>de cada resultado
+        interpretaciones_leidas --> confirmada: POST /confirm<br/>(confirmada_en, definitiva)
+    }
+    COMPLETADA --> COMPLETADA: médico registra su revisión<br/>(revisiones_laboratorio)
+    SOLICITADA --> CANCELADA
+    EN_PROCESO --> CANCELADA
+    COMPLETADA --> [*]
+    CANCELADA --> [*]

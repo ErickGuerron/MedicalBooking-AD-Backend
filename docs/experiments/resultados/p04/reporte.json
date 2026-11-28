@@ -1,0 +1,932 @@
+{
+  "resumen": {
+    "prueba": "p04_caida_api",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 10,
+    "duracion_s": 75.1,
+    "solicitudes": 15647,
+    "req_por_s": 208.4,
+    "exitosas_2xx": 15647,
+    "pct_exito": 100.0,
+    "prom_ms": 47.9,
+    "p50_ms": 38.4,
+    "p95_ms": 79.5,
+    "p99_ms": 117.9,
+    "max_ms": 2060.4,
+    "codigos": {
+      "200": 15647
+    },
+    "replicas": {
+      "api-1": 4356,
+      "api-2": 2578,
+      "api-3": 4361,
+      "api-4": 4352
+    }
+  },
+  "eventos": [
+    {
+      "t_s": 20.6,
+      "evento": "docker stop api-2"
+    },
+    {
+      "t_s": 45.9,
+      "evento": "docker start api-2"
+    }
+  ],
+  "fases": {
+    "antes": {
+      "desde_s": 0,
+      "hasta_s": 20,
+      "solicitudes": 4072,
+      "ok": 4072,
+      "pct_exito": 100.0,
+      "fallidas": 0,
+      "replicas": {
+        "api-1": 1022,
+        "api-2": 1019,
+        "api-3": 1017,
+        "api-4": 1014
+      }
+    },
+    "durante": {
+      "desde_s": 20,
+      "hasta_s": 45,
+      "solicitudes": 4535,
+      "ok": 4535,
+      "pct_exito": 100.0,
+      "fallidas": 0,
+      "replicas": {
+        "api-1": 1508,
+        "api-3": 1515,
+        "api-4": 1512
+      }
+    },
+    "despues": {
+      "desde_s": 55,
+      "hasta_s": 75,
+      "solicitudes": 4778,
+      "ok": 4778,
+      "pct_exito": 100.0,
+      "fallidas": 0,
+      "replicas": {
+        "api-1": 1195,
+        "api-2": 1194,
+        "api-3": 1195,
+        "api-4": 1194
+      }
+    }
+  },
+  "por_segundo": [
+    {
+      "segundo": 0,
+      "solicitudes": 219,
+      "ok": 219,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 58,
+        "api-2": 56,
+        "api-3": 54,
+        "api-4": 51
+      }
+    },
+    {
+      "segundo": 1,
+      "solicitudes": 220,
+      "ok": 220,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 56,
+        "api-4": 55,
+        "api-2": 55,
+        "api-3": 54
+      }
+    },
+    {
+      "segundo": 2,
+      "solicitudes": 191,
+      "ok": 191,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 49,
+        "api-4": 47,
+        "api-2": 48,
+        "api-1": 47
+      }
+    },
+    {
+      "segundo": 3,
+      "solicitudes": 217,
+      "ok": 217,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 55,
+        "api-4": 55,
+        "api-2": 54,
+        "api-3": 53
+      }
+    },
+    {
+      "segundo": 4,
+      "solicitudes": 230,
+      "ok": 230,
+      "fallos": 0,
+      "replicas": {
+        "api-2": 58,
+        "api-3": 58,
+        "api-4": 57,
+        "api-1": 57
+      }
+    },
+    {
+      "segundo": 5,
+      "solicitudes": 227,
+      "ok": 227,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 57,
+        "api-4": 57,
+        "api-1": 57,
+        "api-2": 56
+      }
+    },
+    {
+      "segundo": 6,
+      "solicitudes": 242,
+      "ok": 242,
+      "fallos": 0,
+      "replicas": {
+        "api-2": 61,
+        "api-4": 60,
+        "api-1": 60,
+        "api-3": 61
+      }
+    },
+    {
+      "segundo": 7,
+      "solicitudes": 217,
+      "ok": 217,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 55,
+        "api-1": 55,
+        "api-2": 54,
+        "api-3": 53
+      }
+    },
+    {
+      "segundo": 8,
+      "solicitudes": 193,
+      "ok": 193,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 49,
+        "api-2": 48,
+        "api-4": 48,
+        "api-1": 48
+      }
+    },
+    {
+      "segundo": 9,
+      "solicitudes": 148,
+      "ok": 148,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 37,
+        "api-1": 37,
+        "api-2": 37,
+        "api-4": 37
+      }
+    },
+    {
+      "segundo": 10,
+      "solicitudes": 193,
+      "ok": 193,
+      "fallos": 0,
+      "replicas": {
+        "api-2": 48,
+        "api-3": 48,
+        "api-4": 49,
+        "api-1": 48
+      }
+    },
+    {
+      "segundo": 11,
+      "solicitudes": 236,
+      "ok": 236,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 59,
+        "api-2": 60,
+        "api-3": 59,
+        "api-4": 58
+      }
+    },
+    {
+      "segundo": 12,
+      "solicitudes": 190,
+      "ok": 190,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 48,
+        "api-3": 47,
+        "api-1": 48,
+        "api-2": 47
+      }
+    },
+    {
+      "segundo": 13,
+      "solicitudes": 164,
+      "ok": 164,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 41,
+        "api-2": 42,
+        "api-4": 41,
+        "api-1": 40
+      }
+    },
+    {
+      "segundo": 14,
+      "solicitudes": 188,
+      "ok": 188,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 47,
+        "api-3": 48,
+        "api-4": 47,
+        "api-2": 46
+      }
+    },
+    {
+      "segundo": 15,
+      "solicitudes": 209,
+      "ok": 209,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 52,
+        "api-4": 53,
+        "api-2": 52,
+        "api-3": 52
+      }
+    },
+    {
+      "segundo": 16,
+      "solicitudes": 206,
+      "ok": 206,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 52,
+        "api-2": 52,
+        "api-3": 51,
+        "api-4": 51
+      }
+    },
+    {
+      "segundo": 17,
+      "solicitudes": 204,
+      "ok": 204,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 51,
+        "api-1": 52,
+        "api-4": 51,
+        "api-2": 50
+      }
+    },
+    {
+      "segundo": 18,
+      "solicitudes": 217,
+      "ok": 217,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 55,
+        "api-2": 55,
+        "api-4": 54,
+        "api-1": 53
+      }
+    },
+    {
+      "segundo": 19,
+      "solicitudes": 161,
+      "ok": 161,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 41,
+        "api-4": 40,
+        "api-2": 40,
+        "api-3": 40
+      }
+    },
+    {
+      "segundo": 20,
+      "solicitudes": 24,
+      "ok": 24,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 7,
+        "api-3": 12,
+        "api-4": 5
+      }
+    },
+    {
+      "segundo": 22,
+      "solicitudes": 50,
+      "ok": 50,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 20,
+        "api-3": 20,
+        "api-1": 10
+      }
+    },
+    {
+      "segundo": 24,
+      "solicitudes": 69,
+      "ok": 69,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 25,
+        "api-4": 23,
+        "api-3": 21
+      }
+    },
+    {
+      "segundo": 25,
+      "solicitudes": 216,
+      "ok": 216,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 72,
+        "api-4": 72,
+        "api-3": 72
+      }
+    },
+    {
+      "segundo": 26,
+      "solicitudes": 241,
+      "ok": 241,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 81,
+        "api-4": 80,
+        "api-3": 80
+      }
+    },
+    {
+      "segundo": 27,
+      "solicitudes": 217,
+      "ok": 217,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 73,
+        "api-4": 73,
+        "api-3": 71
+      }
+    },
+    {
+      "segundo": 28,
+      "solicitudes": 195,
+      "ok": 195,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 65,
+        "api-3": 65,
+        "api-4": 65
+      }
+    },
+    {
+      "segundo": 29,
+      "solicitudes": 159,
+      "ok": 159,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 54,
+        "api-1": 53,
+        "api-4": 52
+      }
+    },
+    {
+      "segundo": 30,
+      "solicitudes": 212,
+      "ok": 212,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 71,
+        "api-1": 71,
+        "api-3": 70
+      }
+    },
+    {
+      "segundo": 31,
+      "solicitudes": 223,
+      "ok": 223,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 75,
+        "api-1": 73,
+        "api-3": 75
+      }
+    },
+    {
+      "segundo": 32,
+      "solicitudes": 223,
+      "ok": 223,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 74,
+        "api-3": 74,
+        "api-1": 75
+      }
+    },
+    {
+      "segundo": 33,
+      "solicitudes": 236,
+      "ok": 236,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 79,
+        "api-3": 79,
+        "api-1": 78
+      }
+    },
+    {
+      "segundo": 34,
+      "solicitudes": 242,
+      "ok": 242,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 81,
+        "api-1": 80,
+        "api-4": 81
+      }
+    },
+    {
+      "segundo": 35,
+      "solicitudes": 164,
+      "ok": 164,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 55,
+        "api-1": 54,
+        "api-4": 55
+      }
+    },
+    {
+      "segundo": 36,
+      "solicitudes": 30,
+      "ok": 30,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 11,
+        "api-4": 10,
+        "api-3": 9
+      }
+    },
+    {
+      "segundo": 37,
+      "solicitudes": 245,
+      "ok": 245,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 82,
+        "api-4": 81,
+        "api-1": 82
+      }
+    },
+    {
+      "segundo": 38,
+      "solicitudes": 260,
+      "ok": 260,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 86,
+        "api-1": 88,
+        "api-4": 86
+      }
+    },
+    {
+      "segundo": 39,
+      "solicitudes": 203,
+      "ok": 203,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 68,
+        "api-3": 69,
+        "api-1": 66
+      }
+    },
+    {
+      "segundo": 40,
+      "solicitudes": 213,
+      "ok": 213,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 71,
+        "api-4": 71,
+        "api-3": 71
+      }
+    },
+    {
+      "segundo": 41,
+      "solicitudes": 259,
+      "ok": 259,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 86,
+        "api-1": 87,
+        "api-4": 86
+      }
+    },
+    {
+      "segundo": 42,
+      "solicitudes": 301,
+      "ok": 301,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 101,
+        "api-4": 101,
+        "api-3": 99
+      }
+    },
+    {
+      "segundo": 43,
+      "solicitudes": 269,
+      "ok": 269,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 90,
+        "api-1": 90,
+        "api-4": 89
+      }
+    },
+    {
+      "segundo": 44,
+      "solicitudes": 284,
+      "ok": 284,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 94,
+        "api-1": 95,
+        "api-4": 95
+      }
+    },
+    {
+      "segundo": 45,
+      "solicitudes": 163,
+      "ok": 163,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 56,
+        "api-4": 53,
+        "api-1": 54
+      }
+    },
+    {
+      "segundo": 46,
+      "solicitudes": 270,
+      "ok": 270,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 91,
+        "api-3": 89,
+        "api-1": 90
+      }
+    },
+    {
+      "segundo": 47,
+      "solicitudes": 242,
+      "ok": 242,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 79,
+        "api-4": 79,
+        "api-1": 79,
+        "api-2": 5
+      }
+    },
+    {
+      "segundo": 48,
+      "solicitudes": 156,
+      "ok": 156,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 49,
+        "api-1": 51,
+        "api-4": 51,
+        "api-2": 5
+      }
+    },
+    {
+      "segundo": 49,
+      "solicitudes": 176,
+      "ok": 176,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 44,
+        "api-3": 47,
+        "api-4": 45,
+        "api-2": 40
+      }
+    },
+    {
+      "segundo": 50,
+      "solicitudes": 289,
+      "ok": 289,
+      "fallos": 0,
+      "replicas": {
+        "api-2": 73,
+        "api-1": 73,
+        "api-3": 71,
+        "api-4": 72
+      }
+    },
+    {
+      "segundo": 51,
+      "solicitudes": 256,
+      "ok": 256,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 64,
+        "api-2": 65,
+        "api-3": 65,
+        "api-4": 62
+      }
+    },
+    {
+      "segundo": 52,
+      "solicitudes": 256,
+      "ok": 256,
+      "fallos": 0,
+      "replicas": {
+        "api-2": 64,
+        "api-4": 65,
+        "api-3": 64,
+        "api-1": 63
+      }
+    },
+    {
+      "segundo": 53,
+      "solicitudes": 243,
+      "ok": 243,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 61,
+        "api-3": 61,
+        "api-4": 61,
+        "api-2": 60
+      }
+    },
+    {
+      "segundo": 54,
+      "solicitudes": 211,
+      "ok": 211,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 52,
+        "api-2": 53,
+        "api-3": 53,
+        "api-4": 53
+      }
+    },
+    {
+      "segundo": 55,
+      "solicitudes": 230,
+      "ok": 230,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 58,
+        "api-2": 58,
+        "api-3": 57,
+        "api-4": 57
+      }
+    },
+    {
+      "segundo": 56,
+      "solicitudes": 249,
+      "ok": 249,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 63,
+        "api-1": 62,
+        "api-4": 62,
+        "api-2": 62
+      }
+    },
+    {
+      "segundo": 57,
+      "solicitudes": 261,
+      "ok": 261,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 66,
+        "api-4": 65,
+        "api-2": 66,
+        "api-3": 64
+      }
+    },
+    {
+      "segundo": 58,
+      "solicitudes": 263,
+      "ok": 263,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 67,
+        "api-4": 66,
+        "api-1": 66,
+        "api-2": 64
+      }
+    },
+    {
+      "segundo": 59,
+      "solicitudes": 213,
+      "ok": 213,
+      "fallos": 0,
+      "replicas": {
+        "api-2": 54,
+        "api-3": 53,
+        "api-4": 53,
+        "api-1": 53
+      }
+    },
+    {
+      "segundo": 60,
+      "solicitudes": 241,
+      "ok": 241,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 60,
+        "api-4": 61,
+        "api-2": 60,
+        "api-3": 60
+      }
+    },
+    {
+      "segundo": 61,
+      "solicitudes": 264,
+      "ok": 264,
+      "fallos": 0,
+      "replicas": {
+        "api-2": 67,
+        "api-1": 66,
+        "api-3": 66,
+        "api-4": 65
+      }
+    },
+    {
+      "segundo": 62,
+      "solicitudes": 285,
+      "ok": 285,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 72,
+        "api-1": 71,
+        "api-2": 71,
+        "api-3": 71
+      }
+    },
+    {
+      "segundo": 63,
+      "solicitudes": 244,
+      "ok": 244,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 62,
+        "api-1": 61,
+        "api-4": 60,
+        "api-2": 61
+      }
+    },
+    {
+      "segundo": 64,
+      "solicitudes": 221,
+      "ok": 221,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 56,
+        "api-1": 56,
+        "api-2": 55,
+        "api-3": 54
+      }
+    },
+    {
+      "segundo": 65,
+      "solicitudes": 245,
+      "ok": 245,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 61,
+        "api-2": 62,
+        "api-4": 61,
+        "api-1": 61
+      }
+    },
+    {
+      "segundo": 66,
+      "solicitudes": 252,
+      "ok": 252,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 64,
+        "api-4": 63,
+        "api-1": 63,
+        "api-2": 62
+      }
+    },
+    {
+      "segundo": 67,
+      "solicitudes": 252,
+      "ok": 252,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 64,
+        "api-2": 63,
+        "api-1": 62,
+        "api-3": 63
+      }
+    },
+    {
+      "segundo": 68,
+      "solicitudes": 269,
+      "ok": 269,
+      "fallos": 0,
+      "replicas": {
+        "api-1": 68,
+        "api-2": 67,
+        "api-3": 67,
+        "api-4": 67
+      }
+    },
+    {
+      "segundo": 69,
+      "solicitudes": 199,
+      "ok": 199,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 50,
+        "api-1": 50,
+        "api-2": 50,
+        "api-4": 49
+      }
+    },
+    {
+      "segundo": 70,
+      "solicitudes": 193,
+      "ok": 193,
+      "fallos": 0,
+      "replicas": {
+        "api-2": 48,
+        "api-4": 48,
+        "api-3": 49,
+        "api-1": 48
+      }
+    },
+    {
+      "segundo": 71,
+      "solicitudes": 232,
+      "ok": 232,
+      "fallos": 0,
+      "replicas": {
+        "api-2": 59,
+        "api-4": 58,
+        "api-1": 58,
+        "api-3": 57
+      }
+    },
+    {
+      "segundo": 72,
+      "solicitudes": 250,
+      "ok": 250,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 63,
+        "api-1": 63,
+        "api-3": 62,
+        "api-2": 62
+      }
+    },
+    {
+      "segundo": 73,
+      "solicitudes": 220,
+      "ok": 220,
+      "fallos": 0,
+      "replicas": {
+        "api-4": 55,
+        "api-1": 54,
+        "api-2": 56,
+        "api-3": 55
+      }
+    },
+    {
+      "segundo": 74,
+      "solicitudes": 195,
+      "ok": 195,
+      "fallos": 0,
+      "replicas": {
+        "api-3": 50,
+        "api-1": 49,
+        "api-4": 49,
+        "api-2": 47
+      }
+    }
+  ]
+}

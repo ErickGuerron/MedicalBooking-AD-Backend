@@ -1,0 +1,49 @@
+---
+title: "Diagrama de despliegue en Microsoft Azure"
+---
+flowchart LR
+    INET(("Internet"))
+    subgraph AZ["Suscripción de Azure · grupo de recursos de Medilo"]
+        PIP["IP pública estática<br/>(registro A de DuckDNS)"]
+        subgraph LBX["Azure Load Balancer (SKU Standard)"]
+            FE["Frontend IP"]
+            R1["Regla TCP 80 → 80"]
+            R2["Regla TCP 443 → 443"]
+            PR["Sonda HTTP /health/live :80<br/>retira la VM que no responde"]
+            BP["Grupo de backend:<br/>NIC de VM1 y NIC de VM2"]
+        end
+        subgraph VNET["Red virtual · subred de aplicaciones · NSG"]
+            subgraph V1["MediloVM1"]
+                d1["Docker Engine"]
+                c1["contenedor balancer<br/>nginx:1.27-alpine :80 :443"]
+                c2["contenedor replica-a<br/>REPLICA_ID=api-1 :8000"]
+                c3["contenedor replica-b<br/>REPLICA_ID=api-2 :8000"]
+                c4["perfil migrate<br/>alembic upgrade head"]
+                cr1["crontab + ~/logs"]
+                tls1["/etc/medilo/tls (solo lectura)"]
+            end
+            subgraph V2["MediloVM2"]
+                d2["Docker Engine"]
+                c5["contenedor balancer<br/>nginx:1.27-alpine :80 :443"]
+                c6["contenedor replica-a<br/>REPLICA_ID=api-3 :8000"]
+                c7["contenedor replica-b<br/>REPLICA_ID=api-4 :8000"]
+                cr2["crontab + ~/logs"]
+                tls2["/etc/medilo/tls (solo lectura)"]
+            end
+        end
+        SQLS[("Servidor lógico Azure SQL<br/>firewall: solo IP de las VMs<br/>y de administración")]
+    end
+    SUPA[("Supabase<br/>roles replica_writer / replica_reader")]
+    ATLAS[("MongoDB Atlas<br/>lista de acceso por IP")]
+    INET --> PIP --> FE
+    FE --> R1 & R2 --> BP
+    PR -.-> BP
+    BP --> c1
+    BP --> c5
+    c1 --> c2 & c3
+    c5 --> c6 & c7
+    c2 & c3 & c6 & c7 -- "ODBC 18 · TLS · 1433" --> SQLS
+    c2 & c3 & c6 & c7 -- "psycopg · TLS" --> SUPA
+    c2 & c3 & c6 & c7 -- "PyMongo · TLS" --> ATLAS
+    tls1 -.-> c1
+    tls2 -.-> c5

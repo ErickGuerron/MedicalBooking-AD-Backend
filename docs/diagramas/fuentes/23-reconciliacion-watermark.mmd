@@ -1,0 +1,27 @@
+---
+title: "Sincronización por watermark y reconciliación"
+---
+flowchart TB
+    subgraph WMK["sync_external_writes · cada 15 min · solo VM1"]
+        W1["lee sincronizacion_watermarks<br/>(citas, usuarios)"]
+        W2["SELECT filas con version_fila > marca<br/>(lote ≤ 500)"]
+        W3["encola instantánea completa<br/>(cita.actualizada / usuario.actualizado)"]
+        W4["guarda la nueva marca<br/>en la misma transacción"]
+        W1 --> W2 --> W3 --> W4
+    end
+    subgraph REC["reconcile_replicas · cada 15 min · solo VM1"]
+        R1["agregados con eventos<br/>en los últimos 30 días"]
+        R2["lee ids de MongoDB y Supabase<br/>y DESPUÉS los de Azure SQL"]
+        R3{"¿coincide presente/borrado?"}
+        R4["reencola la última entrega"]
+        R5["id huérfano → tombstone<br/>(usuario.eliminado, cita.eliminada)"]
+        R6["si una lectura falla:<br/>aborta sin escribir"]
+        R1 --> R2 --> R3
+        R3 -- "no, divergente" --> R4
+        R3 -- "borrado físico" --> R5
+        R2 -. "error" .-> R6
+    end
+    W3 --> OBX[("eventos_outbox")]
+    R4 --> OBX
+    R5 --> OBX
+    OBX --> DSP["despachador"]

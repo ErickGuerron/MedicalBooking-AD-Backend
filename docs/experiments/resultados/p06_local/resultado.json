@@ -1,0 +1,203 @@
+{
+ "filas": [
+  {
+   "fase": "1. Base principal disponible",
+   "peticion": "GET /health/live",
+   "http": 200,
+   "cuerpo": {
+    "status": "ok"
+   },
+   "replica": "api-4",
+   "ms": 2
+  },
+  {
+   "fase": "1. Base principal disponible",
+   "peticion": "GET /health/ready",
+   "http": 200,
+   "cuerpo": {
+    "status": "ready",
+    "checks": {
+     "database": "up"
+    }
+   },
+   "replica": "api-1",
+   "ms": 294
+  },
+  {
+   "fase": "1. Base principal disponible",
+   "peticion": "POST /api/v1/auth/login",
+   "http": 401,
+   "cuerpo": {
+    "status": 401,
+    "detail": "Invalid credentials"
+   },
+   "replica": "api-3",
+   "ms": 98
+  },
+  {
+   "fase": "1. Base principal disponible",
+   "peticion": "GET /api/v1/appointments (lectura)",
+   "http": 200,
+   "cuerpo": {},
+   "replica": "api-4",
+   "ms": 1024
+  },
+  {
+   "fase": "1. Base principal disponible",
+   "peticion": "POST /api/v1/appointments (escritura)",
+   "http": 404,
+   "cuerpo": {
+    "status": 404,
+    "detail": "Schedule slot not found"
+   },
+   "replica": "api-1",
+   "ms": 67
+  },
+  {
+   "fase": "1. Base principal disponible",
+   "peticion": "GET /api/v1/me/resultados-contingencia",
+   "http": 503,
+   "cuerpo": {
+    "status": 503,
+    "detail": "Fallback reads are not configured on this instance"
+   },
+   "replica": "api-4",
+   "ms": 4
+  },
+  {
+   "fase": "2. Base principal inalcanzable",
+   "peticion": "GET /health/live",
+   "http": 200,
+   "cuerpo": {
+    "status": "ok"
+   },
+   "replica": "api-1",
+   "ms": 3
+  },
+  {
+   "fase": "2. Base principal inalcanzable",
+   "peticion": "GET /health/ready",
+   "http": 503,
+   "cuerpo": {
+    "status": "unavailable",
+    "checks": {
+     "database": "down"
+    }
+   },
+   "replica": "api-1",
+   "ms": 34852
+  },
+  {
+   "fase": "2. Base principal inalcanzable",
+   "peticion": "POST /api/v1/auth/login",
+   "http": 503,
+   "cuerpo": {
+    "status": 503,
+    "code": "READ_ONLY_MODE",
+    "detail": "Actions are not available in read-only mode. Try again when the service is restored."
+   },
+   "replica": "api-3",
+   "ms": 17370
+  },
+  {
+   "fase": "2. Base principal inalcanzable",
+   "peticion": "GET /api/v1/appointments (lectura)",
+   "http": 503,
+   "cuerpo": {
+    "status": 503,
+    "code": "READ_ONLY_MODE",
+    "detail": "This information is temporarily unavailable. Try again shortly."
+   },
+   "replica": "api-4",
+   "ms": 19423
+  },
+  {
+   "fase": "2. Base principal inalcanzable",
+   "peticion": "POST /api/v1/appointments (escritura)",
+   "http": 503,
+   "cuerpo": {
+    "status": 503,
+    "code": "READ_ONLY_MODE",
+    "detail": "Actions are not available in read-only mode. Try again when the service is restored."
+   },
+   "replica": "api-1",
+   "ms": 17371
+  },
+  {
+   "fase": "2. Base principal inalcanzable",
+   "peticion": "GET /api/v1/me/resultados-contingencia",
+   "http": 503,
+   "cuerpo": {
+    "status": 503,
+    "detail": "Fallback reads are not configured on this instance"
+   },
+   "replica": "api-4",
+   "ms": 3
+  },
+  {
+   "fase": "3. Base principal restaurada",
+   "peticion": "GET /health/live",
+   "http": 200,
+   "cuerpo": {
+    "status": "ok"
+   },
+   "replica": "api-4",
+   "ms": 2
+  },
+  {
+   "fase": "3. Base principal restaurada",
+   "peticion": "GET /health/ready",
+   "http": 200,
+   "cuerpo": {
+    "status": "ready",
+    "checks": {
+     "database": "up"
+    }
+   },
+   "replica": "api-3",
+   "ms": 303
+  },
+  {
+   "fase": "3. Base principal restaurada",
+   "peticion": "POST /api/v1/auth/login",
+   "http": 401,
+   "cuerpo": {
+    "status": 401,
+    "detail": "Invalid credentials"
+   },
+   "replica": "api-1",
+   "ms": 79
+  },
+  {
+   "fase": "3. Base principal restaurada",
+   "peticion": "GET /api/v1/appointments (lectura)",
+   "http": 200,
+   "cuerpo": {},
+   "replica": "api-4",
+   "ms": 432
+  },
+  {
+   "fase": "3. Base principal restaurada",
+   "peticion": "POST /api/v1/appointments (escritura)",
+   "http": 404,
+   "cuerpo": {
+    "status": 404,
+    "detail": "Schedule slot not found"
+   },
+   "replica": "api-3",
+   "ms": 25
+  },
+  {
+   "fase": "3. Base principal restaurada",
+   "peticion": "GET /api/v1/me/resultados-contingencia",
+   "http": 503,
+   "cuerpo": {
+    "status": 503,
+    "detail": "Fallback reads are not configured on this instance"
+   },
+   "replica": "api-4",
+   "ms": 2
+  }
+ ],
+ "recuperacion_ready_s": 0.8
+}

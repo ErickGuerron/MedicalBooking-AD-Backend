@@ -1,0 +1,109 @@
+{
+ "1. Citas activas por médico y día (hora local)": {
+  "sql": "SELECT u.nombre + ' ' + u.apellido AS medico, CAST(DATEADD(hour, -5, h.inicio_utc) AS date) AS dia, COUNT(*) AS citas_activas\nFROM citas c JOIN horarios_disponibles h ON h.id = c.horario_id JOIN agendas a ON a.id = h.agenda_id JOIN medicos m ON m.id = a.medico_id JOIN usuarios u ON u.id = m.usuario_id\nWHERE c.estado IN ('PENDIENTE_PAGO','CONFIRMADA') GROUP BY u.nombre, u.apellido, CAST(DATEADD(hour, -5, h.inicio_utc) AS date)",
+  "columnas": [
+   "medico",
+   "dia",
+   "citas_activas"
+  ],
+  "filas": [
+   [
+    "Medico Dos",
+    "2026-11-28",
+    "5"
+   ],
+   [
+    "Medico Uno",
+    "2026-11-28",
+    "4"
+   ],
+   [
+    "Medico Uno",
+    "2026-11-29",
+    "1"
+   ]
+  ]
+ },
+ "2. Dobles reservas (debe devolver 0 filas)": {
+  "sql": "SELECT horario_id, COUNT(*) AS activas FROM citas WHERE estado IN ('PENDIENTE_PAGO','CONFIRMADA') GROUP BY horario_id HAVING COUNT(*) > 1",
+  "columnas": [
+   "horario_id",
+   "activas"
+  ],
+  "filas": []
+ },
+ "3. Estado de la replicación por destino": {
+  "sql": "SELECT d.codigo, e.estado, COUNT(*) AS entregas FROM entregas_eventos e JOIN destinos_sincronizacion d ON d.id = e.destino_id GROUP BY d.codigo, e.estado ORDER BY d.codigo",
+  "columnas": [
+   "codigo",
+   "estado",
+   "entregas"
+  ],
+  "filas": []
+ },
+ "4. Eventos del outbox por tipo": {
+  "sql": "SELECT tipo_evento, COUNT(*) AS eventos FROM eventos_outbox GROUP BY tipo_evento ORDER BY eventos DESC",
+  "columnas": [
+   "tipo_evento",
+   "eventos"
+  ],
+  "filas": [
+   [
+    "cita.actualizada",
+    "10"
+   ],
+   [
+    "cita.reservada",
+    "10"
+   ]
+  ]
+ },
+ "5. Citas por estado": {
+  "sql": "SELECT estado, COUNT(*) AS citas FROM citas GROUP BY estado",
+  "columnas": [
+   "estado",
+   "citas"
+  ],
+  "filas": [
+   [
+    "PENDIENTE_PAGO",
+    "10"
+   ]
+  ]
+ },
+ "6. Historial de estados de cita (últimos cambios)": {
+  "sql": "SELECT TOP 5 estado_anterior, estado_nuevo, cambiado_en FROM historial_estados_cita ORDER BY cambiado_en DESC",
+  "columnas": [
+   "estado_anterior",
+   "estado_nuevo",
+   "cambiado_en"
+  ],
+  "filas": [
+   [
+    "None",
+    "PENDIENTE_PAGO",
+    "2026-11-28 16:24:58.338290"
+   ],
+   [
+    "None",
+    "PENDIENTE_PAGO",
+    "2026-11-28 16:04:16.500920"
+   ],
+   [
+    "None",
+    "PENDIENTE_PAGO",
+    "2026-11-28 16:04:12.694342"
+   ],
+   [
+    "None",
+    "PENDIENTE_PAGO",
+    "2026-11-28 16:04:09.854933"
+   ],
+   [
+    "None",
+    "PENDIENTE_PAGO",
+    "2026-11-28 16:04:07.812959"
+   ]
+  ]
+ }
+}

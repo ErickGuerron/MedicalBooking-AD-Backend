@@ -1,0 +1,86 @@
+[
+  {
+    "verificacion": "Paciente reserva una cita",
+    "esperado": "201",
+    "obtenido": "201",
+    "cumple": true
+  },
+  {
+    "verificacion": "Reintento con la misma Idempotency-Key",
+    "esperado": "misma cita, sin duplicar",
+    "obtenido": "201 / 200, mismo id: True",
+    "cumple": true
+  },
+  {
+    "verificacion": "Paciente 2 cancela la cita del paciente 1",
+    "esperado": "403/404 sin revelar",
+    "obtenido": "403",
+    "cumple": true
+  },
+  {
+    "verificacion": "Paciente consulta una orden inexistente o ajena",
+    "esperado": "403",
+    "obtenido": "403",
+    "cumple": true
+  },
+  {
+    "verificacion": "Paciente lista usuarios (permiso de administrador)",
+    "esperado": "403",
+    "obtenido": "403",
+    "cumple": true
+  },
+  {
+    "verificacion": "Paciente intenta crear usuarios",
+    "esperado": "403",
+    "obtenido": "422",
+    "cumple": true
+  },
+  {
+    "verificacion": "Médico consulta reportes administrativos",
+    "esperado": "403",
+    "obtenido": "403",
+    "cumple": true
+  },
+  {
+    "verificacion": "Paciente crea servicios del catálogo",
+    "esperado": "403",
+    "obtenido": "403",
+    "cumple": true
+  },
+  {
+    "verificacion": "Campo desconocido en el cuerpo (asignación masiva)",
+    "esperado": "422",
+    "obtenido": "422",
+    "cumple": true
+  },
+  {
+    "verificacion": "JSON mal formado",
+    "esperado": "400/422",
+    "obtenido": "422",
+    "cumple": true
+  },
+  {
+    "verificacion": "Parámetros inválidos",
+    "esperado": "422",
+    "obtenido": "422",
+    "cumple": true
+  },
+  {
+    "verificacion": "SOAP: orden ajena o inexistente",
+    "esperado": "403 SOAP Fault",
+    "obtenido": "403",
+    "cumple": true
+  },
+  {
+    "verificacion": "SOAP: XML con DOCTYPE/entidad externa (XXE)",
+    "esperado": "400 SOAP Fault",
+    "obtenido": "400",
+    "cumple": true
+  },
+  {
+    "verificacion": "5 contraseñas incorrectas y luego la correcta",
+    "esperado": "cuenta bloqueada (401 genérico)",
+    "obtenido": "[401, 401, 401, 401, 401] -> 401",
+    "cumple": true
+  }
+]

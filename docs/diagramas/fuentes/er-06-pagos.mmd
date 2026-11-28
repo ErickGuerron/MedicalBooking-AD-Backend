@@ -1,0 +1,89 @@
+---
+title: "Modelo ER: Facturación y pagos"
+---
+erDiagram
+    FACTURAS {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        uniqueidentifier cita_id FK
+        varchar_50 numero_factura
+        decimal_18_2 subtotal
+        decimal_18_2 impuestos
+        decimal_18_2 total
+        char_3 moneda
+        varchar_25 estado
+        datetime2 emitida_en
+        datetime2 creada_en
+        timestamp version_fila
+    }
+    FACTURAS_DETALLE {
+        uniqueidentifier id PK
+        uniqueidentifier factura_id FK
+        uniqueidentifier servicio_id FK
+        nvarchar_300 descripcion
+        int cantidad
+        decimal_18_2 precio_unitario
+        decimal_18_2 subtotal
+    }
+    PAGOS {
+        uniqueidentifier id PK
+        uniqueidentifier factura_id FK
+        varchar_25 proveedor
+        varchar_255 stripe_payment_intent_id
+        varchar_255 stripe_checkout_session_id
+        varchar_100 clave_idempotencia UK
+        decimal_18_2 monto
+        char_3 moneda
+        varchar_25 estado
+        datetime2 creado_en
+        datetime2 pagado_en
+        timestamp version_fila
+        int reintentos_realizados
+        bit reintentos_agotados
+        varchar_100 ultimo_error_codigo
+        datetime2 proximo_reintento_en
+    }
+    REEMBOLSOS {
+        uniqueidentifier id PK
+        uniqueidentifier pago_id FK
+        varchar_255 stripe_refund_id
+        decimal_18_2 monto
+        varchar_25 estado
+        nvarchar_500 motivo
+        datetime2 solicitado_en
+        datetime2 procesado_en
+    }
+    STRIPE_EVENTOS {
+        uniqueidentifier id PK
+        varchar_255 stripe_event_id UK
+        varchar_120 tipo_evento
+        varchar_25 estado
+        int intentos
+        datetime2 recibido_en
+        datetime2 procesado_en
+        nvarchar_1000 error_detalle
+    }
+    STRIPE_CLIENTES {
+        uniqueidentifier usuario_id PK,FK
+        varchar_255 stripe_customer_id UK
+        datetime2 creado_en
+    }
+    CITAS {
+        uniqueidentifier id PK
+    }
+    PACIENTES {
+        uniqueidentifier id PK
+    }
+    SERVICIOS_MEDICOS {
+        uniqueidentifier id PK
+    }
+    USUARIOS {
+        uniqueidentifier id PK
+    }
+    CITAS |o--o{ FACTURAS : "cita_id"
+    PACIENTES ||--o{ FACTURAS : "paciente_id"
+    FACTURAS ||--o{ FACTURAS_DETALLE : "factura_id"
+    SERVICIOS_MEDICOS |o--o{ FACTURAS_DETALLE : "servicio_id"
+    FACTURAS ||--o{ PAGOS : "factura_id"
+    PAGOS ||--o{ REEMBOLSOS : "pago_id"
+    USUARIOS ||--o| STRIPE_CLIENTES : "usuario_id"
