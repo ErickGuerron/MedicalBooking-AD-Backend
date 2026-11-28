@@ -22,6 +22,15 @@ ROOT = Path(__file__).resolve().parents[2]
 BASE = "http://localhost:18080"
 
 
+async def _docker(*args: str) -> None:
+    """Run a docker command without blocking the event loop."""
+    proc = await asyncio.create_subprocess_exec(
+        "docker", *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
+    )
+    if await proc.wait() != 0:
+        raise subprocess.CalledProcessError(proc.returncode, ["docker", *args])
+
+
 async def scenario(args, token: str):
     container = "medicalbooking-local-replica-2-1"
     events = []
@@ -29,10 +38,10 @@ async def scenario(args, token: str):
     async def chaos() -> None:
         t0 = time.perf_counter()
         await asyncio.sleep(args.caida)
-        subprocess.run(["docker", "stop", "-t", "0", container], check=True, capture_output=True)
+        await _docker("stop", "-t", "0", container)
         events.append({"t_s": round(time.perf_counter() - t0, 1), "evento": "docker stop api-2"})
         await asyncio.sleep(args.regreso - args.caida)
-        subprocess.run(["docker", "start", container], check=True, capture_output=True)
+        await _docker("start", container)
         events.append({"t_s": round(time.perf_counter() - t0, 1), "evento": "docker start api-2"})
 
     load = run_load("p04_caida_api", f"{BASE}/api/v1/services", args.vus, args.duracion, token)

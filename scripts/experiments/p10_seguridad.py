@@ -58,9 +58,7 @@ def tls_info(host: str) -> dict:
 def tls_old_refused(host: str) -> dict:
     out = {}
     for name, ver in (("TLSv1.0", ssl.TLSVersion.TLSv1), ("TLSv1.1", ssl.TLSVersion.TLSv1_1)):
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
+        ctx = ssl.create_default_context()
         try:
             ctx.minimum_version = ver
             ctx.maximum_version = ver
@@ -104,7 +102,8 @@ def main() -> None:
             json.dumps(viejos),
             all(v == "rechazado" for v in viejos.values()),
         )
-        r = httpx.get(f"http://{host}/health/live", timeout=15)
+        # Plain HTTP on port 80 is the subject of this check: it must answer only the probe.
+        r = httpx.get(f"http://{host}/health/live", timeout=15)  # NOSONAR(S5332)
         check(
             "Puerto 80 solo para la sonda",
             "200 en /health/live",
@@ -193,12 +192,13 @@ def main() -> None:
     # Fuerza bruta: correo inexistente, 8 intentos seguidos por la misma IP y la misma VM.
     codes = []
     email = f"no-existe-{uuid.uuid4().hex[:8]}@example.invalid"
+    wrong_password = uuid.uuid4().hex  # a wrong value is all this attempt needs
     with httpx.Client(timeout=20) as keep:  # keep-alive: todas al mismo Nginx
         for _ in range(8):
             codes.append(
                 keep.post(
                     args.base + "/api/v1/auth/login",
-                    json={"email": email, "password": "incorrecta"},
+                    json={"email": email, "password": wrong_password},
                 ).status_code
             )
     check(

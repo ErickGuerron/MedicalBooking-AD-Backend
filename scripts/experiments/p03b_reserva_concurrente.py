@@ -20,6 +20,7 @@ from pathlib import Path
 
 import httpx
 from loadlib import login
+from target import checked_base, checked_url
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -40,7 +41,7 @@ async def one_round(base: str, tokens: list[str], horario: str, servicio: str, n
             t = time.perf_counter()
             try:
                 r = await client.post(
-                    f"{base}/api/v1/appointments",
+                    checked_url(f"{base}/api/v1/appointments"),
                     headers=headers,
                     json={"horario_id": horario, "servicio_id": servicio},
                 )
@@ -106,7 +107,7 @@ def active_count(horario: str) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="http://localhost:18080")
+    ap.add_argument("--base", type=checked_base, default="http://localhost:18080")
     ap.add_argument("--niveles", default="20,50,100")
     ap.add_argument("--rondas", type=int, default=3)
     ap.add_argument("--out", default="docs/experiments/resultados")
@@ -116,10 +117,12 @@ def main() -> None:
         login(args.base, "paciente2@test.com", "Password1"),
     ]
     h = {"Authorization": f"Bearer {tokens[0]}"}
-    servicio = httpx.get(f"{args.base}/api/v1/services", headers=h).json()["items"][0]["id"]
+    servicio = httpx.get(checked_url(f"{args.base}/api/v1/services"), headers=h).json()["items"][0][
+        "id"
+    ]
     now = datetime.now(UTC)
     slots = httpx.get(
-        f"{args.base}/api/v1/availability",
+        checked_url(f"{args.base}/api/v1/availability"),
         headers=h,
         params={
             "desde": (now + timedelta(hours=2)).isoformat(),

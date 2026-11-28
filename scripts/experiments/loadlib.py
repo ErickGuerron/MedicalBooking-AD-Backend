@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import httpx
+from target import checked_url
 
 
 @dataclass
@@ -88,7 +89,7 @@ async def _vu(
     while time.perf_counter() < deadline:
         start = time.perf_counter()
         try:
-            r = await client.get(url, headers=headers)
+            r = await client.get(checked_url(url), headers=headers)
             status, replica = r.status_code, r.headers.get("x-replica-id", "")
         except httpx.HTTPError:
             status, replica = 0, ""
@@ -162,7 +163,7 @@ def run_load_mp(
 
 def login(base: str, email: str, password: str, verify: bool = True) -> str:
     r = httpx.post(
-        f"{base}/api/v1/auth/login",
+        checked_url(f"{base}/api/v1/auth/login"),
         json={"email": email, "password": password},
         timeout=30,
         verify=verify,

@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
+from target import checked_base, checked_url
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,7 +33,9 @@ async def live_vu(client, base, t0, deadline, out):
     while time.perf_counter() < deadline:
         s = time.perf_counter()
         try:
-            r = await client.get(f"{base}/health/live", headers={"Connection": "close"})
+            r = await client.get(
+                checked_url(f"{base}/health/live"), headers={"Connection": "close"}
+            )
             j = r.json() if r.status_code == 200 else {}
             out.append(
                 {
@@ -62,7 +65,9 @@ async def ready_loop(client, base, t0, deadline, out):
     while time.perf_counter() < deadline:
         s = time.perf_counter()
         try:
-            r = await client.get(f"{base}/health/ready", headers={"Connection": "close"})
+            r = await client.get(
+                checked_url(f"{base}/health/ready"), headers={"Connection": "close"}
+            )
             out.append(
                 {
                     "t": s - t0,
@@ -83,7 +88,7 @@ async def login_loop(client, base, t0, deadline, out):
         s = time.perf_counter()
         try:
             r = await client.post(
-                f"{base}/api/v1/auth/login",
+                checked_url(f"{base}/api/v1/auth/login"),
                 json={"email": f"monitor-{uuid.uuid4().hex[:8]}@example.invalid", "password": "x"},
             )
             code = ""
@@ -125,7 +130,7 @@ async def main_async(args):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="https://medilo-backend.duckdns.org")
+    ap.add_argument("--base", type=checked_base, default="https://medilo-backend.duckdns.org")
     ap.add_argument("--nombre", required=True)
     ap.add_argument("--duracion", type=float, default=300)
     ap.add_argument("--vus", type=int, default=4)

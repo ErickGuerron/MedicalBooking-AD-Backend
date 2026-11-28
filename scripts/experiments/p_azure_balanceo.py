@@ -18,6 +18,7 @@ from pathlib import Path
 
 import httpx
 from loadlib import per_second, run_load
+from target import checked_base, checked_url
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,7 +28,9 @@ def distribucion(base: str, n: int) -> dict:
     fallos = 0
     for _ in range(n):
         try:
-            r = httpx.get(f"{base}/health/live", headers={"Connection": "close"}, timeout=15)
+            r = httpx.get(
+                checked_url(f"{base}/health/live"), headers={"Connection": "close"}, timeout=15
+            )
             j = r.json()
             maquinas[j["machine"]] += 1
             apis[j["api"]] += 1
@@ -45,7 +48,7 @@ def distribucion(base: str, n: int) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="https://medilo-backend.duckdns.org")
+    ap.add_argument("--base", type=checked_base, default="https://medilo-backend.duckdns.org")
     ap.add_argument("--conexiones", type=int, default=100)
     ap.add_argument("--vus", type=int, default=4)
     ap.add_argument("--duracion", type=float, default=60)
