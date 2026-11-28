@@ -1,32 +1,21 @@
 """No-show marking and the patient's past consultations, against real SQL Server."""
 
+# ruff: noqa: F811
+
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
 
 import pytest
 from flask import Flask
-from pydantic import SecretStr
 from sqlalchemy import Engine, text
 
-from medicalbooking.app import create_app
-from medicalbooking.config import Settings
+# Shared fixtures, not copied. Tests take them as arguments: ruff reads that as F811.
+from tests.integration.test_consultation_api import app, engine  # noqa: F401
 from tests.integration.test_lab_api import _doctor, _patient_id
-from tests.integration.test_scheduling_api import KEY, _token, _user
+from tests.integration.test_scheduling_api import _token, _user
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.fixture(scope="module")
-def app(migrated_engine: Engine, test_settings: Settings) -> Iterator[Flask]:
-    settings = test_settings.model_copy(update={"jwt_signing_key": SecretStr(KEY)})
-    yield create_app(settings)
-
-
-@pytest.fixture
-def engine(app: Flask) -> Engine:
-    return app.extensions["medicalbooking.engine"]
 
 
 def _cita_at(engine: Engine, doctor_user: str, patient_id: str, estado: str, minutes: int) -> str:
