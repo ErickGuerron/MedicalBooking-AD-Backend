@@ -19,8 +19,10 @@ from sqlalchemy import Engine, text
 
 from medicalbooking.app import create_app
 from medicalbooking.config import Settings
+from medicalbooking.modules.identity.application.ports import AccessProfile
 from medicalbooking.modules.scheduling.application.use_cases import SchedulingService
 from medicalbooking.modules.scheduling.infrastructure.repositories import SqlSchedulingStore
+from medicalbooking.shared.domain.errors import Conflict
 from tests.integration.test_scheduling_api import (
     _book,
     _count,
@@ -228,3 +230,93 @@ def test_slot_of_an_expired_hold_can_be_booked_by_someone_else(app, engine) -> N
     )
 
     assert rebooked.status_code == 201
+
+
+# --- a hold that ended frees its slot when the slot is booked again ----------
+
+
+def _service_at(engine: Engine, moment: datetime) -> SchedulingService:
+    return SchedulingService(
+        store=SqlSchedulingStore(engine), clock=lambda: moment, hold_minutes=15
+    )
+
+
+def _patient_actor(user_id: str) -> AccessProfile:
+    return AccessProfile(
+        user_id=user_id,
+        status="ACTIVO",
+        roles=frozenset({"PACIENTE"}),
+        permissions=frozenset({"citas.reservar"}),
+    )
+
+
+def _slot_start(engine: Engine, slot: str) -> datetime:
+    with engine.connect() as conn:
+        start = conn.execute(
+            text("SELECT inicio_utc FROM horarios_disponibles WHERE id = :h"), {"h": slot}
+        ).scalar_one()
+    return start.replace(tzinfo=UTC)
+
+
+def test_slot_whose_hold_ended_is_offered_and_booked_by_the_next_patient(engine) -> None:
+    first, second = _user(engine, "PACIENTE"), _user(engine, "PACIENTE")
+    slot, servicio = _slot(engine), _service(engine)
+    slot_start = _slot_start(engine, slot)
+    t0 = datetime.now(UTC)
+    first_booking = _service_at(engine, t0).book(
+        _patient_actor(first),
+        idempotency_key=f"key-{uuid.uuid4()}",
+        horario_id=slot,
+        servicio_id=servicio,
+        motivo=None,
+    )
+    first_cita = first_booking.appointment.id
+
+    later = t0 + timedelta(minutes=20)  # the 15-minute hold has ended, nothing swept it
+    offered = _service_at(engine, later).list_availability(
+        _patient_actor(second), later, slot_start + timedelta(hours=1)
+    )
+    assert slot in [item.horario_id for item in offered]
+
+    second_booking = _service_at(engine, later).book(
+        _patient_actor(second),
+        idempotency_key=f"key-{uuid.uuid4()}",
+        horario_id=slot,
+        servicio_id=servicio,
+        motivo=None,
+    )
+    assert second_booking.appointment.patient_user_id == second
+    assert _estado(engine, first_cita) == "EXPIRADA"
+
+
+def test_slot_with_a_running_hold_stays_closed(engine) -> None:
+    first, second = _user(engine, "PACIENTE"), _user(engine, "PACIENTE")
+    slot, servicio = _slot(engine), _service(engine)
+    slot_start = _slot_start(engine, slot)
+    t0 = datetime.now(UTC)
+    first_cita = (
+        _service_at(engine, t0)
+        .book(
+            _patient_actor(first),
+            idempotency_key=f"key-{uuid.uuid4()}",
+            horario_id=slot,
+            servicio_id=servicio,
+            motivo=None,
+        )
+        .appointment.id
+    )
+
+    soon = t0 + timedelta(minutes=5)  # the hold is still running
+    offered = _service_at(engine, soon).list_availability(
+        _patient_actor(second), soon, slot_start + timedelta(hours=1)
+    )
+    assert slot not in [item.horario_id for item in offered]
+    with pytest.raises(Conflict):
+        _service_at(engine, soon).book(
+            _patient_actor(second),
+            idempotency_key=f"key-{uuid.uuid4()}",
+            horario_id=slot,
+            servicio_id=servicio,
+            motivo=None,
+        )
+    assert _estado(engine, first_cita) == "PENDIENTE_PAGO"

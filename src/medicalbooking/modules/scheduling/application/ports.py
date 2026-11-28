@@ -273,7 +273,11 @@ class SchedulingStore(Protocol):
         limit: int,
         especialidad_id: int | None = None,
         franja: str | None = None,
-    ) -> list[AvailableSlot]: ...
+        now: datetime | None = None,
+    ) -> list[AvailableSlot]:
+        """Free slots in the window. With `now`, a slot whose pending hold ended by `now` also
+        counts as free; booking it releases that hold first."""
+        ...
 
     def find_slot(self, horario_id: str) -> datetime | None:
         """Return the slot start (timezone-aware UTC), or None when it does not exist."""

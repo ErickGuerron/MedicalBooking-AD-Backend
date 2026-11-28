@@ -60,7 +60,9 @@ class FakeStore:
     def late_cancellations_since(self, patient_user_id, *, since, notice_hours):
         return self.late_cancellations
 
-    def list_available(self, start, end, medico_id, limit, especialidad_id=None, franja=None):
+    def list_available(
+        self, start, end, medico_id, limit, especialidad_id=None, franja=None, now=None
+    ):
         return [
             AvailableSlot(horario_id=sid, medico_id="medico", inicio_utc=ini, fin_utc=ini)
             for sid, ini in sorted(self.slots.items(), key=lambda item: item[1])
