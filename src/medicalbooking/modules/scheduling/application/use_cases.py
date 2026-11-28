@@ -95,7 +95,8 @@ class SchedulingService:
         _require(actor, PERM_BOOK)
         validate_window(start, end)
         # Past slots are never offered, even when the window starts in the past.
-        effective_start = max(start, self._clock())
+        now = self._clock()
+        effective_start = max(start, now)
         if effective_start >= end:
             return []
         # A service offers only the slots of its own window (morning samples, afternoon visits).
@@ -107,6 +108,7 @@ class SchedulingService:
             MAX_RESULTS,
             especialidad_id=especialidad_id,
             franja=franja,
+            now=now,
         )
 
     def book(

@@ -565,8 +565,17 @@ class SqlSchedulingStore:
         return row.franja if row else None
 
     def list_available(
-        self, start, end, medico_id, limit, especialidad_id=None, franja=None
+        self, start, end, medico_id, limit, especialidad_id=None, franja=None, now=None
     ) -> list[AvailableSlot]:
+        # A slot still held by a pending appointment whose hold ended is free as well: booking it
+        # releases that hold first (see _reserve_once), so the patient never waits for the sweep.
+        free = "h.estado = 'DISPONIBLE'"
+        if now is not None:
+            free = (
+                "(h.estado = 'DISPONIBLE' OR (h.estado = 'RESERVADO' AND EXISTS ("
+                "SELECT 1 FROM citas c WHERE c.horario_id = h.id AND c.estado = 'PENDIENTE_PAGO' "
+                "AND c.expiracion_reserva <= :ahora)))"
+            )
         sql = (
             "SELECT TOP (:limite) h.id, m.id AS medico_id, h.inicio_utc, h.fin_utc, "
             "u.nombre, u.apellido "
@@ -574,14 +583,18 @@ class SqlSchedulingStore:
             "JOIN agendas a ON a.id = h.agenda_id "
             "JOIN medicos m ON m.id = a.medico_id "
             "JOIN usuarios u ON u.id = m.usuario_id "
-            "WHERE h.estado = 'DISPONIBLE' AND a.activa = 1 AND m.activo = 1 "
-            "AND h.inicio_utc >= :inicio AND h.inicio_utc < :fin "
+            "WHERE "
         )
+        sql += free
+        sql += " AND a.activa = 1 AND m.activo = 1 "
+        sql += "AND h.inicio_utc >= :inicio AND h.inicio_utc < :fin "
         params: dict[str, object] = {
             "limite": limit,
             "inicio": _utc_naive(start),
             "fin": _utc_naive(end),
         }
+        if now is not None:
+            params["ahora"] = _utc_naive(now)
         if medico_id is not None:
             sql += "AND m.id = :medico "
             params["medico"] = str(medico_id)
@@ -905,6 +918,7 @@ class SqlSchedulingStore:
                 ).scalar()
                 if patient is None:
                     return ReserveOutcome(ReserveStatus.NO_PATIENT_PROFILE, None)
+                _release_expired_hold(conn, command.horario_id, _utc_naive(command.now))
                 claimed = conn.execute(
                     text(
                         "UPDATE horarios_disponibles SET estado = 'RESERVADO' "
@@ -1109,38 +1123,61 @@ class SqlSchedulingStore:
                 {"limite": limit, "pendiente": _BOOKED, "ahora": moment},
             ).all()
             for row in overdue:
-                appointment_id = _canonical(row.id)
-                expired = conn.execute(
-                    text(
-                        "UPDATE citas SET estado = 'EXPIRADA' "
-                        "WHERE id = :id AND estado = :pendiente AND expiracion_reserva <= :ahora"
-                    ),
-                    {"id": row.id, "pendiente": _BOOKED, "ahora": moment},
-                ).rowcount
-                if expired != 1:
-                    # The row is locked by this transaction, so this cannot happen: fail loudly.
-                    raise RuntimeError("Locked hold changed state during expiration")
-                conn.execute(
-                    text(
-                        "UPDATE horarios_disponibles SET estado = 'DISPONIBLE' "
-                        "WHERE id = :h AND estado = 'RESERVADO'"
-                    ),
-                    {"h": row.horario_id},
-                )
-                _history(conn, appointment_id, None, _BOOKED, "EXPIRADA", moment)
-                _outbox(
-                    conn,
-                    appointment_id,
-                    "cita.expirada",
-                    {
-                        "cita_id": appointment_id,
-                        "horario_id": _canonical(row.horario_id),
-                        "estado": "EXPIRADA",
-                    },
-                    moment,
-                )
-                emit_cita_snapshot(conn, appointment_id, moment)
+                _expire_one(conn, row, moment)
         return len(overdue)
+
+
+def _expire_one(conn, row, moment: datetime) -> None:
+    """Expire one overdue pending hold and free its slot. The caller holds the row lock."""
+    appointment_id = _canonical(row.id)
+    expired = conn.execute(
+        text(
+            "UPDATE citas SET estado = 'EXPIRADA' "
+            "WHERE id = :id AND estado = :pendiente AND expiracion_reserva <= :ahora"
+        ),
+        {"id": row.id, "pendiente": _BOOKED, "ahora": moment},
+    ).rowcount
+    if expired != 1:
+        # The row is locked by this transaction, so this cannot happen: fail loudly.
+        raise RuntimeError("Locked hold changed state during expiration")
+    conn.execute(
+        text(
+            "UPDATE horarios_disponibles SET estado = 'DISPONIBLE' "
+            "WHERE id = :h AND estado = 'RESERVADO'"
+        ),
+        {"h": row.horario_id},
+    )
+    _history(conn, appointment_id, None, _BOOKED, "EXPIRADA", moment)
+    _outbox(
+        conn,
+        appointment_id,
+        "cita.expirada",
+        {
+            "cita_id": appointment_id,
+            "horario_id": _canonical(row.horario_id),
+            "estado": "EXPIRADA",
+        },
+        moment,
+    )
+    emit_cita_snapshot(conn, appointment_id, moment)
+
+
+def _release_expired_hold(conn, horario_id: str, moment: datetime) -> None:
+    """Expire the pending hold on this slot if it has ended, so the slot can be claimed now.
+
+    The appointment is locked first. A hold that is still running is left alone, and a slot without
+    a pending hold is a no-op. Runs inside the booking transaction, so two patients racing for the
+    same slot still end with one claim.
+    """
+    overdue = conn.execute(
+        text(
+            "SELECT c.id, c.horario_id FROM citas AS c WITH (UPDLOCK, ROWLOCK) "
+            "WHERE c.horario_id = :h AND c.estado = :pendiente AND c.expiracion_reserva <= :ahora"
+        ),
+        {"h": horario_id, "pendiente": _BOOKED, "ahora": moment},
+    ).all()
+    for row in overdue:
+        _expire_one(conn, row, moment)
 
 
 _SUMMARY_SELECT = "SELECT c.id, c.estado, h.inicio_utc, h.fin_utc "
