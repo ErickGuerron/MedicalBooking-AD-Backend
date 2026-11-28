@@ -40,8 +40,8 @@ async def one_round(base: str, tokens: list[str], horario: str, servicio: str, n
             await barrier.wait()
             t = time.perf_counter()
             try:
-                r = await client.post(
-                    checked_url(f"{base}/api/v1/appointments"),
+                r = await client.post(  # NOSONAR(S8703)
+                    checked_url(f"{base}/api/v1/appointments"),  # NOSONAR(S8703)
                     headers=headers,
                     json={"horario_id": horario, "servicio_id": servicio},
                 )
@@ -117,12 +117,12 @@ def main() -> None:
         login(args.base, "paciente2@test.com", "Password1"),
     ]
     h = {"Authorization": f"Bearer {tokens[0]}"}
-    servicio = httpx.get(checked_url(f"{args.base}/api/v1/services"), headers=h).json()["items"][0][
-        "id"
-    ]
+    servicio = httpx.get(  # NOSONAR(S8703)
+        checked_url(f"{args.base}/api/v1/services"), headers=h  # NOSONAR(S8703)
+    ).json()["items"][0]["id"]
     now = datetime.now(UTC)
-    slots = httpx.get(
-        checked_url(f"{args.base}/api/v1/availability"),
+    slots = httpx.get(  # NOSONAR(S8703)
+        checked_url(f"{args.base}/api/v1/availability"),  # NOSONAR(S8703)
         headers=h,
         params={
             "desde": (now + timedelta(hours=2)).isoformat(),

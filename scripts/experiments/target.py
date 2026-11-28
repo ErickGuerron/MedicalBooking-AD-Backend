@@ -2,7 +2,8 @@
 
 The scripts send requests to a base URL that comes from the command line. This module lets them reach only
 the project's own hosts: HTTPS for remote hosts, plain HTTP only for localhost, and no credentials, path,
-query or fragment in a base URL. More hosts can be allowed with MEDILO_EXPERIMENT_HOSTS (comma separated).
+query or fragment in a base URL. Other hosts, such as a VM address, are allowed with MEDILO_EXPERIMENT_HOSTS
+(comma separated).
 """
 
 from __future__ import annotations
@@ -11,9 +12,7 @@ import os
 from urllib.parse import urlsplit
 
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
-_PROJECT_HOSTS = frozenset(
-    {"medilo-backend.duckdns.org", "52.162.216.123", "52.162.33.189", "135.232.219.176"}
-)
+_PROJECT_HOSTS = frozenset({"medilo-backend.duckdns.org"})
 
 
 def _allowed_hosts() -> frozenset[str]:

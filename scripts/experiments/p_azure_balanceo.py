@@ -28,8 +28,10 @@ def distribucion(base: str, n: int) -> dict:
     fallos = 0
     for _ in range(n):
         try:
-            r = httpx.get(
-                checked_url(f"{base}/health/live"), headers={"Connection": "close"}, timeout=15
+            r = httpx.get(  # NOSONAR(S8703)
+                checked_url(f"{base}/health/live"),  # NOSONAR(S8703)
+                headers={"Connection": "close"},
+                timeout=15,
             )
             j = r.json()
             maquinas[j["machine"]] += 1

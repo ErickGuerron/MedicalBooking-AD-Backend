@@ -33,8 +33,9 @@ async def live_vu(client, base, t0, deadline, out):
     while time.perf_counter() < deadline:
         s = time.perf_counter()
         try:
-            r = await client.get(
-                checked_url(f"{base}/health/live"), headers={"Connection": "close"}
+            r = await client.get(  # NOSONAR(S8703)
+                checked_url(f"{base}/health/live"),  # NOSONAR(S8703)
+                headers={"Connection": "close"},
             )
             j = r.json() if r.status_code == 200 else {}
             out.append(
@@ -65,8 +66,9 @@ async def ready_loop(client, base, t0, deadline, out):
     while time.perf_counter() < deadline:
         s = time.perf_counter()
         try:
-            r = await client.get(
-                checked_url(f"{base}/health/ready"), headers={"Connection": "close"}
+            r = await client.get(  # NOSONAR(S8703)
+                checked_url(f"{base}/health/ready"),
+                headers={"Connection": "close"},  # NOSONAR(S8703)
             )
             out.append(
                 {
@@ -87,8 +89,8 @@ async def login_loop(client, base, t0, deadline, out):
     while time.perf_counter() < deadline:
         s = time.perf_counter()
         try:
-            r = await client.post(
-                checked_url(f"{base}/api/v1/auth/login"),
+            r = await client.post(  # NOSONAR(S8703)
+                checked_url(f"{base}/api/v1/auth/login"),  # NOSONAR(S8703)
                 json={"email": f"monitor-{uuid.uuid4().hex[:8]}@example.invalid", "password": "x"},
             )
             code = ""
