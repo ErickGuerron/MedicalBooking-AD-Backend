@@ -73,7 +73,7 @@ _GET_REFERENCE = text(
     "SELECT r.id, r.analito_id, r.version, r.unidad, r.referencia_min, r.referencia_max, "
     "r.sexo_aplicable, r.edad_min_dias, r.edad_max_dias, r.metodo_analitico, r.tipo_muestra, "
     "r.contexto, r.fecha_inicio, r.fecha_fin, r.estado, r.validado_en, "
-    "a.nombre AS analito_nombre, a.unidad AS analito_unidad, f.codigo AS fuente_codigo, "
+    "a.nombre AS analito_nombre, a.unidad_canonica AS analito_unidad, f.codigo AS fuente_codigo, "
     "f.nombre AS fuente_nombre, f.organizacion AS fuente_organizacion, f.url AS fuente_url "
     "FROM conocimiento_referencias r "
     "JOIN conocimiento_analitos a ON a.id = r.analito_id "
