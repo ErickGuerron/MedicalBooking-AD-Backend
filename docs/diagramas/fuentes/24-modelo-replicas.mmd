@@ -1,0 +1,31 @@
+---
+title: "Transformación del modelo entre las tres bases"
+---
+flowchart LR
+    subgraph AZ["Azure SQL · relacional normalizado (75 tablas)"]
+        a1["usuarios · pacientes · medicos"]
+        a2["citas · horarios_disponibles"]
+        a3["ordenes · resultados · revisiones"]
+        a4["facturas · pagos · tratamientos"]
+        a5["credenciales_usuario (NO se replica)"]
+    end
+    subgraph SP["Supabase · esquema replica (proyección relacional)"]
+        s1["replica.usuarios / pacientes<br/>uuid en minúsculas, timestamptz"]
+        s2["replica.citas · horarios · médicos · servicios"]
+        s3["replica.ordenes · resultados (pantallas de contingencia)"]
+        s4["replica.facturas · pagos · tratamientos"]
+        s5["replica.eventos_procesados<br/>RLS reader_own por app.paciente_id"]
+    end
+    subgraph MG["MongoDB Atlas · base Medilo (documental)"]
+        m1["usuarios · pacientes · medicos · especialidades<br/>_id texto canónico, _v versión"]
+        m2["citas · servicios · horarios_trabajo · tratamientos"]
+        m6["ordenes_laboratorio · resultados_laboratorio ·<br/>propuestas_clinicas · facturas · pagos · reembolsos"]
+        m3["auditoria_accesos"]
+        m4["eventos_procesados · tombstones"]
+        m5["fs.files / fs.chunks (GridFS PDF)"]
+    end
+    a1 --> s1 & m1
+    a2 --> s2 & m2
+    a3 --> s3 & m6
+    a4 --> s4 & m6
+    a5 -. "excluido" .-x s1

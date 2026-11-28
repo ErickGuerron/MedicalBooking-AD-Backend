@@ -1,0 +1,24 @@
+{
+  "prueba": "azure_ready",
+  "url": "https://medilo-backend.duckdns.org/health/ready",
+  "usuarios_virtuales": 4,
+  "duracion_s": 60.7,
+  "solicitudes": 321,
+  "req_por_s": 5.3,
+  "exitosas_2xx": 321,
+  "pct_exito": 100.0,
+  "prom_ms": 498.2,
+  "p50_ms": 470.7,
+  "p95_ms": 511.7,
+  "p99_ms": 1718.0,
+  "max_ms": 1816.7,
+  "codigos": {
+    "200": 321
+  },
+  "replicas": {
+    "api-1": 77,
+    "api-2": 77,
+    "api-3": 83,
+    "api-4": 84
+  }
+}

@@ -1,0 +1,26 @@
+sequenceDiagram
+    autonumber
+    participant P1 as Paciente A
+    participant P2 as Paciente B
+    participant LB as Azure LB + Nginx
+    participant R1 as api-1 (VM1)
+    participant R3 as api-3 (VM2)
+    participant DB as Azure SQL
+    par Mismo instante
+        P1->>LB: POST /appointments (horario H, Idempotency-Key k1)
+        LB->>R1: reenvía
+    and
+        P2->>LB: POST /appointments (horario H, Idempotency-Key k2)
+        LB->>R3: reenvía
+    end
+    R1->>DB: BEGIN TRAN · UPDATE horarios SET RESERVADO WHERE id=H AND estado='DISPONIBLE'
+    Note over DB: bloqueo exclusivo de la fila H
+    R3->>DB: BEGIN TRAN · mismo UPDATE (espera el bloqueo)
+    DB-->>R1: rowcount = 1
+    R1->>DB: INSERT citas (PENDIENTE_PAGO) + historial + evento cita.reservada en outbox
+    R1->>DB: COMMIT
+    DB-->>R3: rowcount = 0 (estado ya es RESERVADO)
+    R3->>DB: ROLLBACK
+    R1-->>P1: 201 Created (cita, retención 15 min)
+    R3-->>P2: 409 Conflict «horario no disponible» (problem+json)
+    Note over DB: UX_citas_horario_activa garantiza una sola cita activa<br/>aunque se saltara el UPDATE condicional

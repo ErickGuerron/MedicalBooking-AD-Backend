@@ -1,0 +1,21 @@
+{
+  "prueba": "1_api_150vu",
+  "url": "http://localhost:18080/api/v1/services",
+  "usuarios_virtuales": 150,
+  "duracion_s": 30.0,
+  "solicitudes": 3540,
+  "req_por_s": 118.0,
+  "exitosas_2xx": 3540,
+  "pct_exito": 100.0,
+  "prom_ms": 1303.7,
+  "p50_ms": 1297.2,
+  "p95_ms": 1510.9,
+  "p99_ms": 1560.3,
+  "max_ms": 1646.1,
+  "codigos": {
+    "200": 3540
+  },
+  "replicas": {
+    "api-1": 3540
+  }
+}

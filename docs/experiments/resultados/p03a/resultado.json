@@ -1,0 +1,24 @@
+[
+  {
+    "escenario": "sin_proteccion",
+    "rondas": 30,
+    "reservas_simultaneas": 20,
+    "rondas_con_doble_reserva": 30,
+    "pct_rondas": 100.0,
+    "max_citas_activas": 20,
+    "promedio_citas_activas": 20.0,
+    "errores": 0,
+    "duracion_s": 3.1
+  },
+  {
+    "escenario": "con_proteccion",
+    "rondas": 30,
+    "reservas_simultaneas": 20,
+    "rondas_con_doble_reserva": 0,
+    "pct_rondas": 0.0,
+    "max_citas_activas": 1,
+    "promedio_citas_activas": 1.0,
+    "errores": 0,
+    "duracion_s": 2.6
+  }
+]

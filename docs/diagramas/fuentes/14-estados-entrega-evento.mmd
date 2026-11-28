@@ -1,0 +1,11 @@
+stateDiagram-v2
+    [*] --> PENDIENTE: materializado por destino activo
+    PENDIENTE --> ENTREGADO: manejador OK
+    PENDIENTE --> ERROR_TEMPORAL: excepción transitoria
+    ERROR_TEMPORAL --> ENTREGADO: reintento con backoff exponencial
+    ERROR_TEMPORAL --> ERROR_TEMPORAL: nuevo fallo (intento < 10)
+    ERROR_TEMPORAL --> ERROR_PERMANENTE: décimo intento fallido
+    PENDIENTE --> ERROR_PERMANENTE: error permanente
+    ENTREGADO --> PENDIENTE: reconciliador reencola por divergencia
+    ENTREGADO --> [*]
+    ERROR_PERMANENTE --> [*]

@@ -1,0 +1,237 @@
+[
+  {
+    "prueba": "1_api_10vu",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 10,
+    "duracion_s": 30.0,
+    "solicitudes": 2897,
+    "req_por_s": 96.6,
+    "exitosas_2xx": 2897,
+    "pct_exito": 100.0,
+    "prom_ms": 103.7,
+    "p50_ms": 98.7,
+    "p95_ms": 158.1,
+    "p99_ms": 189.0,
+    "max_ms": 230.4,
+    "codigos": {
+      "200": 2897
+    },
+    "replicas": {
+      "api-1": 2897
+    },
+    "configuracion": "1_api"
+  },
+  {
+    "prueba": "1_api_25vu",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 25,
+    "duracion_s": 30.0,
+    "solicitudes": 3295,
+    "req_por_s": 109.8,
+    "exitosas_2xx": 3295,
+    "pct_exito": 100.0,
+    "prom_ms": 228.3,
+    "p50_ms": 221.3,
+    "p95_ms": 289.5,
+    "p99_ms": 328.6,
+    "max_ms": 391.1,
+    "codigos": {
+      "200": 3295
+    },
+    "replicas": {
+      "api-1": 3295
+    },
+    "configuracion": "1_api"
+  },
+  {
+    "prueba": "1_api_50vu",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 50,
+    "duracion_s": 30.0,
+    "solicitudes": 3472,
+    "req_por_s": 115.7,
+    "exitosas_2xx": 3472,
+    "pct_exito": 100.0,
+    "prom_ms": 435.5,
+    "p50_ms": 431.8,
+    "p95_ms": 542.3,
+    "p99_ms": 594.8,
+    "max_ms": 656.9,
+    "codigos": {
+      "200": 3472
+    },
+    "replicas": {
+      "api-1": 3472
+    },
+    "configuracion": "1_api"
+  },
+  {
+    "prueba": "1_api_100vu",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 100,
+    "duracion_s": 30.0,
+    "solicitudes": 3733,
+    "req_por_s": 124.4,
+    "exitosas_2xx": 3733,
+    "pct_exito": 100.0,
+    "prom_ms": 814.0,
+    "p50_ms": 805.2,
+    "p95_ms": 958.6,
+    "p99_ms": 985.6,
+    "max_ms": 998.9,
+    "codigos": {
+      "200": 3733
+    },
+    "replicas": {
+      "api-1": 3733
+    },
+    "configuracion": "1_api"
+  },
+  {
+    "prueba": "1_api_150vu",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 150,
+    "duracion_s": 30.0,
+    "solicitudes": 3540,
+    "req_por_s": 118.0,
+    "exitosas_2xx": 3540,
+    "pct_exito": 100.0,
+    "prom_ms": 1303.7,
+    "p50_ms": 1297.2,
+    "p95_ms": 1510.9,
+    "p99_ms": 1560.3,
+    "max_ms": 1646.1,
+    "codigos": {
+      "200": 3540
+    },
+    "replicas": {
+      "api-1": 3540
+    },
+    "configuracion": "1_api"
+  },
+  {
+    "prueba": "4_apis_10vu",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 10,
+    "duracion_s": 30.0,
+    "solicitudes": 8270,
+    "req_por_s": 275.7,
+    "exitosas_2xx": 8270,
+    "pct_exito": 100.0,
+    "prom_ms": 36.3,
+    "p50_ms": 31.9,
+    "p95_ms": 65.2,
+    "p99_ms": 88.9,
+    "max_ms": 222.9,
+    "codigos": {
+      "200": 8270
+    },
+    "replicas": {
+      "api-1": 2070,
+      "api-2": 2069,
+      "api-3": 2067,
+      "api-4": 2064
+    },
+    "configuracion": "4_apis"
+  },
+  {
+    "prueba": "4_apis_25vu",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 25,
+    "duracion_s": 30.0,
+    "solicitudes": 7850,
+    "req_por_s": 261.7,
+    "exitosas_2xx": 7850,
+    "pct_exito": 100.0,
+    "prom_ms": 95.7,
+    "p50_ms": 77.3,
+    "p95_ms": 215.6,
+    "p99_ms": 251.5,
+    "max_ms": 417.4,
+    "codigos": {
+      "200": 7850
+    },
+    "replicas": {
+      "api-1": 1962,
+      "api-2": 1963,
+      "api-3": 1963,
+      "api-4": 1962
+    },
+    "configuracion": "4_apis"
+  },
+  {
+    "prueba": "4_apis_50vu",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 50,
+    "duracion_s": 30.0,
+    "solicitudes": 7537,
+    "req_por_s": 251.2,
+    "exitosas_2xx": 7537,
+    "pct_exito": 100.0,
+    "prom_ms": 199.9,
+    "p50_ms": 157.2,
+    "p95_ms": 496.9,
+    "p99_ms": 606.9,
+    "max_ms": 794.3,
+    "codigos": {
+      "200": 7537
+    },
+    "replicas": {
+      "api-1": 1885,
+      "api-2": 1885,
+      "api-3": 1883,
+      "api-4": 1884
+    },
+    "configuracion": "4_apis"
+  },
+  {
+    "prueba": "4_apis_100vu",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 100,
+    "duracion_s": 30.0,
+    "solicitudes": 7085,
+    "req_por_s": 236.2,
+    "exitosas_2xx": 7085,
+    "pct_exito": 100.0,
+    "prom_ms": 427.4,
+    "p50_ms": 384.4,
+    "p95_ms": 957.8,
+    "p99_ms": 1227.3,
+    "max_ms": 1407.1,
+    "codigos": {
+      "200": 7085
+    },
+    "replicas": {
+      "api-1": 1771,
+      "api-2": 1773,
+      "api-3": 1771,
+      "api-4": 1770
+    },
+    "configuracion": "4_apis"
+  },
+  {
+    "prueba": "4_apis_150vu",
+    "url": "http://localhost:18080/api/v1/services",
+    "usuarios_virtuales": 150,
+    "duracion_s": 30.0,
+    "solicitudes": 7372,
+    "req_por_s": 245.7,
+    "exitosas_2xx": 7372,
+    "pct_exito": 100.0,
+    "prom_ms": 617.1,
+    "p50_ms": 577.4,
+    "p95_ms": 950.4,
+    "p99_ms": 1039.3,
+    "max_ms": 1125.8,
+    "codigos": {
+      "200": 7372
+    },
+    "replicas": {
+      "api-1": 1845,
+      "api-2": 1843,
+      "api-3": 1841,
+      "api-4": 1843
+    },
+    "configuracion": "4_apis"
+  }
+]

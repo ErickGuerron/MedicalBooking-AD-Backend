@@ -1,0 +1,26 @@
+sequenceDiagram
+    autonumber
+    actor P as Paciente
+    participant LB as Azure LB
+    participant API as Réplica de la API
+    participant SQL as Azure SQL
+    participant SUP as Supabase (réplica)
+    participant M as MongoDB (auditoría)
+    LB->>API: sonda GET /health/live
+    API-->>LB: 200 (no consulta la BD: la réplica sigue en el grupo)
+    P->>API: POST /appointments
+    API->>SQL: conexión
+    SQL--xAPI: OperationalError (sin acceso)
+    API-->>P: 503 READ_ONLY_MODE «acciones no disponibles en modo solo lectura»
+    P->>API: GET /me/resultados-contingencia (JWT)
+    API->>API: valida JWT sin consultar SQL
+    API->>SUP: estado de la cuenta y permisos (rol replica_reader, RLS)
+    API->>M: registra el acceso en auditoria_accesos
+    alt auditoría registrada
+        API->>SUP: SET LOCAL app.paciente_id · SELECT resultados propios
+        SUP-->>API: filas del paciente
+        API-->>P: 200 {fuente: "replica", resultados}
+    else auditoría falla
+        API-->>P: 503 (no se sirve la lectura)
+    end
+    Note over SQL,API: al volver Azure SQL las peticiones normales funcionan sin reiniciar,<br/>los eventos pendientes se entregan en el siguiente ciclo

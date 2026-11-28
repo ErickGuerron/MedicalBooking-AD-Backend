@@ -1,0 +1,54 @@
+---
+title: "Arquitectura distribuida de Medilo"
+---
+flowchart TB
+    subgraph C["Clientes (navegador)"]
+        direction LR
+        FL["Portal Flutter Web<br/>pacientes"]
+        NG["Sistema Angular<br/>personal del laboratorio"]
+        SC["Cliente SOAP externo<br/>(WSDL)"]
+    end
+    DNS["DuckDNS · medilo-backend.duckdns.org<br/>HTTPS con certificado Let's Encrypt"]
+    LB["Azure Load Balancer Standard · TCP 80/443<br/>sonda HTTP GET /health/live :80"]
+    subgraph VMS["Nodos de cómputo: 4 réplicas idénticas y sin estado"]
+        direction LR
+        subgraph VM1["MediloVM1 · Docker Compose"]
+            direction TB
+            N1["Nginx 1.27 · TLS · límite de tasa"]
+            A1["api-1 · Gunicorn + Flask"]
+            A2["api-2 · Gunicorn + Flask"]
+            W1["cron: outbox, correos,<br/>watermark, reconciliación"]
+            N1 --> A1 & A2
+        end
+        subgraph VM2["MediloVM2 · Docker Compose"]
+            direction TB
+            N2["Nginx 1.27 · TLS · límite de tasa"]
+            A3["api-3 · Gunicorn + Flask"]
+            A4["api-4 · Gunicorn + Flask"]
+            W2["cron: outbox"]
+            N2 --> A3 & A4
+        end
+    end
+    subgraph DATA["Datos distribuidos"]
+        direction LR
+        SUP[("Supabase PostgreSQL<br/>contingencia solo lectura · RLS")]
+        SQL[("Azure SQL Database<br/>principal lectura/escritura")]
+        MDB[("MongoDB Atlas<br/>réplica documental · auditoría · GridFS")]
+    end
+    subgraph EXT["Servicios externos"]
+        direction LR
+        STR["Stripe (modo de prueba)"]
+        BRV["Brevo (correo)"]
+        DH["Docker Hub (imagen X.Y.Z)"]
+    end
+    C -- "HTTPS (REST/JSON y SOAP/XML)" --> DNS --> LB
+    LB -- "VM sana" --> N1
+    LB -- "VM sana" --> N2
+    VMS == "transacciones + eventos_outbox (TLS)" ==> SQL
+    VMS -. "lecturas de contingencia" .-> SUP
+    VMS -. "auditoría y PDF" .-> MDB
+    VMS -- "checkout y reembolsos" --> STR
+    STR -- "webhook firmado" --> LB
+    W1 & W2 -- "proyección de eventos (at-least-once)" --> SUP & MDB
+    W1 -- "correos" --> BRV
+    DH -. "release-deploy.sh" .-> VMS

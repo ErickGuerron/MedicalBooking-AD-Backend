@@ -1,0 +1,12 @@
+---
+title: "Flujo de negocio de punta a punta"
+---
+flowchart LR
+    A["1 · Paciente reserva<br/>(Flutter)"] --> B["2 · Paga con Stripe<br/>webhook confirma"]
+    B --> C["3 · Médico atiende la consulta<br/>y crea la orden (Angular)"]
+    C --> D["4 · Laboratorista confirma,<br/>registra resultados y sube PDF"]
+    D --> E["5 · Motor clínico propone hallazgos;<br/>médico revisa y registra tratamiento"]
+    E --> F["6 · Paciente consulta y descarga<br/>el PDF; recibe correo"]
+    A & B & C & D & E -. "eventos outbox" .-> R[("Supabase y MongoDB<br/>en segundos o minutos")]
+    B -. "correo" .-> M["Brevo"]
+    F -. "correo" .-> M

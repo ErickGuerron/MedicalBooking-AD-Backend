@@ -1,0 +1,18 @@
+# Prueba 6 (local): las réplicas llegan a SQL Server a través de "sqlproxy".
+# docker compose -f compose.yaml -f scripts/experiments/compose.sqlproxy.yaml up -d
+# docker stop medicalbooking-local-sqlproxy-1   -> base principal inalcanzable
+services:
+  sqlproxy:
+    image: medicalbooking:local
+    entrypoint: ["python", "/proxy/tcp_proxy.py"]
+    volumes:
+      - ./scripts/experiments/tcp_proxy.py:/proxy/tcp_proxy.py:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  replica-1: &via_proxy
+    environment:
+      SQLSERVER_HOST: sqlproxy
+      SQLSERVER_PORT: "1433"
+  replica-2: *via_proxy
+  replica-3: *via_proxy
+  replica-4: *via_proxy

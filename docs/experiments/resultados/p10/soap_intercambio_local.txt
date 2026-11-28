@@ -1,0 +1,11 @@
+=== PETICIÓN ===
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:lab="urn:medicalbooking:laboratory:v1"><soap:Body><lab:GetLaboratoryResultStatus><lab:orderId>12634d8a-3ff9-4e2c-98a9-302e11fabd60</lab:orderId></lab:GetLaboratoryResultStatus></soap:Body></soap:Envelope>
+
+=== RESPUESTA 403 ===
+<?xml version="1.0" encoding="UTF-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault><faultcode>soap:Client</faultcode><faultstring>Order not available for this account</faultstring></soap:Fault></soap:Body></soap:Envelope>
+
+=== PETICIÓN XXE ===
+<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>&e;</soap:Body></soap:Envelope>
+
+=== RESPUESTA 400 ===
+<?xml version="1.0" encoding="UTF-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault><faultcode>soap:Client</faultcode><faultstring>Malformed SOAP request</faultstring></soap:Fault></soap:Body></soap:Envelope>

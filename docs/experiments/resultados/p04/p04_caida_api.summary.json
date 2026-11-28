@@ -1,0 +1,24 @@
+{
+  "prueba": "p04_caida_api",
+  "url": "http://localhost:18080/api/v1/services",
+  "usuarios_virtuales": 10,
+  "duracion_s": 75.1,
+  "solicitudes": 15647,
+  "req_por_s": 208.4,
+  "exitosas_2xx": 15647,
+  "pct_exito": 100.0,
+  "prom_ms": 47.9,
+  "p50_ms": 38.4,
+  "p95_ms": 79.5,
+  "p99_ms": 117.9,
+  "max_ms": 2060.4,
+  "codigos": {
+    "200": 15647
+  },
+  "replicas": {
+    "api-1": 4356,
+    "api-2": 2578,
+    "api-3": 4361,
+    "api-4": 4352
+  }
+}

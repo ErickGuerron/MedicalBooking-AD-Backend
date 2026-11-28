@@ -1,0 +1,114 @@
+---
+title: "Modelo ER: Identidad y acceso"
+---
+erDiagram
+    USUARIOS {
+        uniqueidentifier id PK
+        varchar_128 auth_provider_id
+        varchar_255 email UK
+        varchar_25 telefono
+        nvarchar_100 nombre
+        nvarchar_100 apellido
+        varchar_20 estado
+        datetime2 email_verificado_en
+        datetime2 bloqueado_hasta
+        datetime2 creado_en
+        datetime2 actualizado_en
+        timestamp version_fila
+    }
+    ROLES {
+        int id PK
+        varchar_40 nombre UK
+    }
+    USUARIOS_ROLES {
+        uniqueidentifier usuario_id PK,FK
+        int rol_id PK,FK
+    }
+    PERMISOS {
+        int id PK
+        varchar_120 codigo UK
+        varchar_80 recurso
+        varchar_40 accion
+        nvarchar_300 descripcion
+    }
+    ROLES_PERMISOS {
+        int rol_id PK,FK
+        int permiso_id PK,FK
+    }
+    CREDENCIALES_USUARIO {
+        uniqueidentifier usuario_id PK,FK
+        varchar_255 password_hash
+        datetime2 actualizado_en
+        int intentos_fallidos
+    }
+    VERIFICACIONES_CORREO {
+        uniqueidentifier id PK
+        uniqueidentifier usuario_id FK
+        char_64 token_hash UK
+        datetime2 creado_en
+        datetime2 expira_en
+        datetime2 usado_en
+    }
+    RESTABLECIMIENTOS_CONTRASENA {
+        uniqueidentifier id PK
+        uniqueidentifier usuario_id FK
+        char_64 token_hash UK
+        datetime2 creado_en
+        datetime2 expira_en
+        datetime2 usado_en
+    }
+    ACCESOS_PACIENTE {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        uniqueidentifier medico_id FK
+        varchar_80 alcance
+        varchar_40 fundamento
+        datetime2 otorgado_en
+        datetime2 expira_en
+        datetime2 revocado_en
+        uniqueidentifier autorizado_por FK
+        timestamp version_fila
+    }
+    EVENTOS_SEGURIDAD {
+        uniqueidentifier id PK
+        uniqueidentifier usuario_id FK
+        varchar_100 tipo_evento
+        varchar_20 severidad
+        varchar_30 resultado
+        varchar_45 direccion_ip
+        uniqueidentifier correlation_id
+        nvarchar_1000 detalle_sanitizado
+        datetime2 ocurrido_en
+    }
+    AUDITORIA_ACCESOS {
+        uniqueidentifier id PK
+        uniqueidentifier usuario_id FK
+        uniqueidentifier paciente_id FK
+        varchar_80 entidad
+        uniqueidentifier entidad_id
+        varchar_40 accion
+        datetime2 fecha_evento
+        varchar_45 ip_origen
+        varchar_30 resultado
+        uniqueidentifier correlation_id
+        nvarchar_250 motivo_acceso
+    }
+    MEDICOS {
+        uniqueidentifier id PK
+    }
+    PACIENTES {
+        uniqueidentifier id PK
+    }
+    USUARIOS |o--o{ ACCESOS_PACIENTE : "autorizado_por"
+    MEDICOS ||--o{ ACCESOS_PACIENTE : "medico_id"
+    PACIENTES ||--o{ ACCESOS_PACIENTE : "paciente_id"
+    PACIENTES |o--o{ AUDITORIA_ACCESOS : "paciente_id"
+    USUARIOS |o--o{ AUDITORIA_ACCESOS : "usuario_id"
+    USUARIOS ||--o| CREDENCIALES_USUARIO : "usuario_id"
+    USUARIOS |o--o{ EVENTOS_SEGURIDAD : "usuario_id"
+    USUARIOS ||--o{ RESTABLECIMIENTOS_CONTRASENA : "usuario_id"
+    PERMISOS ||--o{ ROLES_PERMISOS : "permiso_id"
+    ROLES ||--o{ ROLES_PERMISOS : "rol_id"
+    ROLES ||--o{ USUARIOS_ROLES : "rol_id"
+    USUARIOS ||--o{ USUARIOS_ROLES : "usuario_id"
+    USUARIOS ||--o{ VERIFICACIONES_CORREO : "usuario_id"
