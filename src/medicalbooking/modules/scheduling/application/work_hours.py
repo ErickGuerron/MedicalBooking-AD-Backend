@@ -49,6 +49,8 @@ class DoctorHours:
     actual: tuple[WorkBlock, ...]
     proximo: tuple[WorkBlock, ...]
     vigente_desde: date
+    # Whether the administrator already generated the slots of next week.
+    proximo_confirmado: bool
 
 
 def _require(actor: AccessProfile, permission: str) -> None:
@@ -122,7 +124,9 @@ class WorkHoursService:
             semana + timedelta(days=6),
             [(slot.inicio_utc, slot.fin_utc) for slot in slots],
         )
-        self._audit(actor, "horario", doctor.medico_id, "generar_horarios", self._clock())
+        now = self._clock()
+        self._store.confirm_week(doctor.medico_id, semana, now)
+        self._audit(actor, "horario", doctor.medico_id, "generar_horarios", now)
         return created, existing
 
     # ---------- helpers ----------
@@ -149,10 +153,12 @@ class WorkHoursService:
 
     def _hours_of(self, medico_id: str) -> DoctorHours:
         today = self._clock().astimezone(BRANCH_TZ).date()
+        semana = next_monday(today)
         return DoctorHours(
             actual=tuple(self._store.get_work_blocks(medico_id, today)),
-            proximo=tuple(self._store.get_work_blocks(medico_id, next_monday(today))),
-            vigente_desde=next_monday(today),
+            proximo=tuple(self._store.get_work_blocks(medico_id, semana)),
+            vigente_desde=semana,
+            proximo_confirmado=self._store.week_confirmed(medico_id, semana),
         )
 
     def _validate_week(self, semana: date) -> None:

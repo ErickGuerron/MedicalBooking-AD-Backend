@@ -247,8 +247,15 @@ class SchedulingStore(Protocol):
     def replace_work_blocks(
         self, medico_id: str, blocks: list[WorkBlock], effective_from: date, now: datetime
     ) -> None:
-        """Set the hours from `effective_from` on. A later change for the same day replaces it."""
+        """Set the hours from `effective_from` on. A later change for the same day replaces it,
+        and un-confirms that week."""
         ...
+
+    def week_confirmed(self, medico_id: str, semana: date) -> bool:
+        """Whether the administrator generated the slots of that week."""
+        ...
+
+    def confirm_week(self, medico_id: str, semana: date, now: datetime) -> None: ...
 
     def consultorio_is_active(self, consultorio_id: str) -> bool: ...
 
