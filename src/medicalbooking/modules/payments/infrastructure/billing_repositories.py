@@ -185,8 +185,12 @@ class SqlBillingStore:
         with self._engine.connect() as conn:
             row = conn.execute(
                 text(
-                    "SELECT f.id, p.usuario_id, f.estado, f.total, f.moneda "
+                    "SELECT f.id, p.usuario_id, f.estado, f.total, f.moneda, "
+                    "c.estado AS cita_estado, c.expiracion_reserva AS cita_expira_en, "
+                    "h.inicio_utc AS cita_inicio "
                     "FROM facturas AS f JOIN pacientes AS p ON p.id = f.paciente_id "
+                    "LEFT JOIN citas AS c ON c.id = f.cita_id "
+                    "LEFT JOIN horarios_disponibles AS h ON h.id = c.horario_id "
                     "WHERE f.id = :factura"
                 ),
                 {"factura": factura_id},
@@ -199,6 +203,9 @@ class SqlBillingStore:
             estado=row.estado,
             total=Decimal(row.total),
             moneda=row.moneda.strip(),
+            cita_estado=row.cita_estado,
+            cita_expira_en=_read_utc(row.cita_expira_en),
+            cita_inicio=_read_utc(row.cita_inicio),
         )
 
     def find_payment_by_key(self, key: str) -> PaymentRecord | None:
@@ -507,3 +514,8 @@ def emit_reembolso_snapshot(conn: Connection, reembolso_id: str, moment: datetim
 
 def _utc_naive(moment: datetime) -> datetime:
     return moment.astimezone(UTC).replace(tzinfo=None)
+
+
+def _read_utc(moment: datetime | None) -> datetime | None:
+    """SQL Server datetime2 values are UTC without a zone; keep a missing value missing."""
+    return None if moment is None else moment.replace(tzinfo=UTC)
