@@ -30,6 +30,8 @@ from medicalbooking.modules.scheduling.application.ports import (
     ConsultorioDetail,
     ConsultorioOwned,
     DoctorProfile,
+    MarkNoShowCommand,
+    NoShowStatus,
     OpenConsultationCommand,
     ReserveCommand,
     ReserveOutcome,
@@ -862,6 +864,46 @@ class SqlSchedulingStore:
                 motivo_consulta=row.motivo_consulta,
             ),
         )
+
+    def mark_no_show(self, command: MarkNoShowCommand) -> NoShowStatus:
+        return retry_on_deadlock(lambda: self._mark_no_show_once(command))
+
+    def _mark_no_show_once(self, command: MarkNoShowCommand) -> NoShowStatus:
+        with self._engine.begin() as conn:
+            cita = lock_agenda_appointment(conn, command.appointment_id, command.actor_user_id)
+            if cita is None:
+                return NoShowStatus.NOT_FOUND_OR_FORBIDDEN
+            if cita.estado not in command.allowed_states:
+                return NoShowStatus.STATE_NOT_ALLOWED
+            inicio = conn.execute(
+                text(
+                    "SELECT h.inicio_utc FROM citas c "
+                    "JOIN horarios_disponibles h ON h.id = c.horario_id WHERE c.id = :c"
+                ),
+                {"c": str(cita.id)},
+            ).scalar_one()
+            ahora = _utc_naive(command.now)
+            if ahora < inicio:
+                return NoShowStatus.NOT_STARTED
+            conn.execute(
+                text("UPDATE citas SET estado = 'NO_ASISTIO' WHERE id = :c"), {"c": str(cita.id)}
+            )
+            _history(conn, str(cita.id), command.actor_user_id, cita.estado, "NO_ASISTIO", ahora)
+            conn.execute(
+                text(
+                    "INSERT INTO auditoria_accesos (id, usuario_id, paciente_id, entidad, "
+                    "entidad_id, accion, fecha_evento, resultado) "
+                    "VALUES (:id, :u, :p, 'cita', :e, 'marcar_no_asistio', :ahora, 'OK')"
+                ),
+                {
+                    "id": str(uuid.uuid4()),
+                    "u": command.actor_user_id,
+                    "p": str(cita.paciente_id),
+                    "e": str(cita.id),
+                    "ahora": ahora,
+                },
+            )
+        return NoShowStatus.MARKED
 
     def close_consultation(self, command: CloseConsultationCommand) -> ConsultationOutcome:
         return retry_on_deadlock(lambda: self._close_consultation_once(command))

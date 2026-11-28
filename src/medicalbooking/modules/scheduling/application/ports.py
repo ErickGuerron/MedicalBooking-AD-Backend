@@ -151,6 +151,21 @@ class ConsultationOutcome:
     consultation: Consultation | None
 
 
+@dataclass(frozen=True)
+class MarkNoShowCommand:
+    actor_user_id: str
+    appointment_id: str
+    now: datetime
+    allowed_states: frozenset[str]
+
+
+class NoShowStatus(Enum):
+    MARKED = "marked"
+    NOT_FOUND_OR_FORBIDDEN = "not_found_or_forbidden"
+    STATE_NOT_ALLOWED = "state_not_allowed"
+    NOT_STARTED = "not_started"
+
+
 class ApprovalStatus(Enum):
     APPROVED = "approved"
     NOT_FOUND = "not_found"
@@ -332,6 +347,10 @@ class SchedulingStore(Protocol):
 
     def open_consultation(self, command: OpenConsultationCommand) -> ConsultationOutcome:
         """Open (once) the consultation of an appointment of the actor's own agenda."""
+        ...
+
+    def mark_no_show(self, command: MarkNoShowCommand) -> NoShowStatus:
+        """Set NO_ASISTIO on an appointment of the doctor's agenda, once its slot has started."""
         ...
 
     def close_consultation(self, command: CloseConsultationCommand) -> ConsultationOutcome:

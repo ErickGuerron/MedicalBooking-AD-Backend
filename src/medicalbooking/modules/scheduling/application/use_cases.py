@@ -18,6 +18,8 @@ from medicalbooking.modules.scheduling.application.ports import (
     CloseConsultationCommand,
     Consultation,
     ConsultationStatus,
+    MarkNoShowCommand,
+    NoShowStatus,
     OpenConsultationCommand,
     ReserveCommand,
     ReserveStatus,
@@ -26,6 +28,7 @@ from medicalbooking.modules.scheduling.application.ports import (
 from medicalbooking.modules.scheduling.domain.clinic_hours import BRANCH_TZ, franja_of_start
 from medicalbooking.modules.scheduling.domain.policies import (
     CONSULTATION_APPOINTMENT_STATES,
+    NO_SHOW_APPOINTMENT_STATES,
     PERM_BOOK,
     PERM_CANCEL_MEDICO,
     PERM_OPEN_CONSULTATION,
@@ -268,6 +271,25 @@ class SchedulingService:
             raise Conflict("The consultation is already registered")
         assert outcome.consultation is not None
         return outcome.consultation
+
+    def mark_no_show(self, actor: AccessProfile, appointment_id: str) -> None:
+        """The doctor of the agenda records that the patient did not come. Only once the slot has
+        started: before that the appointment is still the patient's to keep or cancel."""
+        _require(actor, PERM_OPEN_CONSULTATION)
+        status = self._store.mark_no_show(
+            MarkNoShowCommand(
+                actor_user_id=actor.user_id,
+                appointment_id=str(appointment_id),
+                now=self._clock(),
+                allowed_states=NO_SHOW_APPOINTMENT_STATES,
+            )
+        )
+        if status is NoShowStatus.NOT_FOUND_OR_FORBIDDEN:
+            raise Forbidden("Access to this resource is not allowed")
+        if status is NoShowStatus.STATE_NOT_ALLOWED:
+            raise Conflict("The appointment is not confirmed")
+        if status is NoShowStatus.NOT_STARTED:
+            raise Conflict("The appointment has not started yet")
 
     def approve_doctor_cancellation(
         self, actor: AccessProfile, appointment_id: str, *, motivo: str | None
