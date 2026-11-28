@@ -118,7 +118,8 @@ def main() -> None:
     ]
     h = {"Authorization": f"Bearer {tokens[0]}"}
     servicio = httpx.get(  # NOSONAR(S8703)
-        checked_url(f"{args.base}/api/v1/services"), headers=h  # NOSONAR(S8703)
+        checked_url(f"{args.base}/api/v1/services"),
+        headers=h,  # NOSONAR(S8703)
     ).json()["items"][0]["id"]
     now = datetime.now(UTC)
     slots = httpx.get(  # NOSONAR(S8703)
