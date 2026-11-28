@@ -1,0 +1,89 @@
+---
+title: "Modelo ER: Citas y consultas"
+---
+erDiagram
+    CITAS {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        uniqueidentifier horario_id FK
+        uniqueidentifier servicio_id FK
+        varchar_25 estado
+        nvarchar_500 motivo
+        datetime2 reservada_en
+        datetime2 confirmada_en
+        datetime2 cancelada_en
+        datetime2 expiracion_reserva
+        varchar_100 clave_idempotencia UK
+        timestamp version_fila
+        varchar_40 motivo_cancelacion_codigo
+        nvarchar_1500 motivo_cancelacion_texto
+        varchar_40 reembolso_automatico
+    }
+    HISTORIAL_ESTADOS_CITA {
+        uniqueidentifier id PK
+        uniqueidentifier cita_id FK
+        uniqueidentifier usuario_id FK
+        varchar_25 estado_anterior
+        varchar_25 estado_nuevo
+        nvarchar_500 motivo
+        datetime2 cambiado_en
+    }
+    APROBACIONES_CANCELACION_MEDICO {
+        uniqueidentifier id PK
+        uniqueidentifier cita_id FK,UK
+        uniqueidentifier aprobado_por FK
+        nvarchar_1500 motivo
+        datetime2 aprobado_en
+    }
+    CONSULTAS_MEDICAS {
+        uniqueidentifier id PK
+        uniqueidentifier cita_id FK,UK
+        datetime2 inicio_atencion
+        datetime2 fin_atencion
+        nvarchar_1000 motivo_consulta
+        nvarchar_max observaciones
+        nvarchar_max plan_tratamiento
+        varchar_25 estado
+        timestamp version_fila
+    }
+    TRATAMIENTOS {
+        uniqueidentifier id PK
+        uniqueidentifier cita_id FK
+        nvarchar_1000 descripcion
+        varchar_20 estado
+        date fecha_inicio
+        date fecha_fin
+        datetime2 creado_en
+        datetime2 actualizado_en
+    }
+    TRATAMIENTOS_SEGUIMIENTOS {
+        bigint secuencia UK
+        uniqueidentifier id PK
+        uniqueidentifier tratamiento_id FK
+        nvarchar_2000 nota
+        uniqueidentifier registrado_por FK
+        datetime2 registrado_en
+    }
+    HORARIOS_DISPONIBLES {
+        uniqueidentifier id PK
+    }
+    PACIENTES {
+        uniqueidentifier id PK
+    }
+    SERVICIOS_MEDICOS {
+        uniqueidentifier id PK
+    }
+    USUARIOS {
+        uniqueidentifier id PK
+    }
+    USUARIOS ||--o{ APROBACIONES_CANCELACION_MEDICO : "aprobado_por"
+    CITAS ||--o| APROBACIONES_CANCELACION_MEDICO : "cita_id"
+    HORARIOS_DISPONIBLES ||--o{ CITAS : "horario_id"
+    PACIENTES ||--o{ CITAS : "paciente_id"
+    SERVICIOS_MEDICOS ||--o{ CITAS : "servicio_id"
+    CITAS ||--o| CONSULTAS_MEDICAS : "cita_id"
+    CITAS ||--o{ HISTORIAL_ESTADOS_CITA : "cita_id"
+    USUARIOS |o--o{ HISTORIAL_ESTADOS_CITA : "usuario_id"
+    CITAS ||--o{ TRATAMIENTOS : "cita_id"
+    TRATAMIENTOS ||--o{ TRATAMIENTOS_SEGUIMIENTOS : "tratamiento_id"
+    USUARIOS ||--o{ TRATAMIENTOS_SEGUIMIENTOS : "registrado_por"

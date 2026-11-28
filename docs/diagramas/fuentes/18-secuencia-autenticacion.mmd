@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    actor U as Usuario
+    participant N as Nginx
+    participant API as API (cualquier réplica)
+    participant DB as Azure SQL
+    U->>N: POST /auth/login {email, password}
+    N->>N: límite 5/min por IP (429 si se excede)
+    N->>API: reenvía
+    API->>DB: usuario + credenciales_usuario
+    API->>API: Argon2id verify (respuesta idéntica si no existe)
+    alt 5.º fallo consecutivo
+        API->>DB: bloqueo temporal + eventos_seguridad
+        API-->>U: 401 genérico
+    else correcto y correo verificado
+        API-->>U: 200 JWT HS256 (iss, aud, sub, iat, exp=15 min, jti)
+    end
+    U->>N: GET /lab/orders/{id} + Bearer
+    N->>API: reenvía (puede ser otra réplica: JWT sin estado)
+    API->>API: valida firma, algoritmo fijo, iss, aud y exp
+    API->>DB: permisos del rol (resultados.leer_propios)
+    API->>DB: ¿la orden pertenece al paciente?
+    alt propia
+        API-->>U: 200
+    else ajena o inexistente
+        API->>DB: auditoria_accesos (DENEGADO)
+        API-->>U: 403 indistinguible
+    end

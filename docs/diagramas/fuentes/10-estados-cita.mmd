@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> PENDIENTE_PAGO: reservar (horario → RESERVADO,<br/>retención de 15 min)
+    PENDIENTE_PAGO --> CONFIRMADA: webhook de pago confirmado
+    PENDIENTE_PAGO --> EXPIRADA: expire_holds (retención vencida)<br/>horario → DISPONIBLE
+    PENDIENTE_PAGO --> CANCELADA: paciente o médico cancela
+    CONFIRMADA --> CANCELADA: cancelación dentro de plazo<br/>(reembolso automático)
+    CONFIRMADA --> COMPLETADA: médico cierra la consulta
+    CONFIRMADA --> NO_ASISTIO: paciente no se presenta
+    CANCELADA --> [*]
+    EXPIRADA --> [*]
+    COMPLETADA --> [*]
+    NO_ASISTIO --> [*]

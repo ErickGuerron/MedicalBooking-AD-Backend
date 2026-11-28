@@ -1,0 +1,31 @@
+sequenceDiagram
+    autonumber
+    actor P as Paciente (Flutter)
+    participant API as API Medilo
+    participant DB as Azure SQL
+    participant S as Stripe
+    participant W as Despachador outbox
+    participant B as Brevo
+    P->>API: POST /invoices {cita_id}
+    API->>DB: factura PENDIENTE + líneas (servicio y dependiente)
+    P->>API: POST /payments/checkout (Idempotency-Key)
+    API->>DB: pago PENDIENTE (único por factura)
+    API->>S: crear Checkout Session (embebida)
+    S-->>API: client_secret
+    API-->>P: client_secret
+    P->>S: paga con tarjeta de prueba 4242…
+    S->>API: POST /payments/webhook (Stripe-Signature)
+    API->>API: verifica HMAC sobre el cuerpo crudo
+    alt firma inválida
+        API-->>S: 400 (no cambia nada)
+    else evento nuevo
+        API->>DB: INSERT stripe_eventos (UNIQUE stripe_event_id)
+        API->>DB: pago CONFIRMADO · factura PAGADA · cita CONFIRMADA · outbox pago.actualizado
+        API-->>S: 200
+    else evento repetido
+        API-->>S: 200 (deduplicado, sin efectos)
+    end
+    P->>API: GET /invoices/{id}/checkout-status
+    API-->>P: PAGADA
+    W->>DB: toma pago.actualizado
+    W->>B: correo «pago completado» (sin datos clínicos)

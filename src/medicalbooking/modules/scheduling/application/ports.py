@@ -49,6 +49,10 @@ class AppointmentSummary:
     medico_registro: str | None = None
     medico_telefono: str | None = None
     tiene_aprobacion: bool = False
+    # The patient's own listing: the confirmed payment to refund,
+    # and the state of the newest refund.
+    pago_id: str | None = None
+    reembolso_estado: str | None = None
 
 
 @dataclass(frozen=True)
@@ -269,7 +273,11 @@ class SchedulingStore(Protocol):
         limit: int,
         especialidad_id: int | None = None,
         franja: str | None = None,
-    ) -> list[AvailableSlot]: ...
+        now: datetime | None = None,
+    ) -> list[AvailableSlot]:
+        """Free slots in the window. With `now`, a slot whose pending hold ended by `now` also
+        counts as free; booking it releases that hold first."""
+        ...
 
     def find_slot(self, horario_id: str) -> datetime | None:
         """Return the slot start (timezone-aware UTC), or None when it does not exist."""
@@ -278,6 +286,13 @@ class SchedulingStore(Protocol):
     def service_is_active(self, servicio_id: str) -> bool: ...
 
     def find_appointment_by_key(self, key: str) -> Appointment | None: ...
+
+    def late_cancellations_since(
+        self, patient_user_id: str, *, since: datetime, notice_hours: int
+    ) -> int:
+        """Count the patient's cancellations made at or after since, less than notice_hours
+        before the slot start (a cancellation after the start counts too)."""
+        ...
 
     def has_doctor_profile(self, user_id: str) -> bool: ...
 

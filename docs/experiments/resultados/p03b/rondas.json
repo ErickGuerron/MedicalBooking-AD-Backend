@@ -1,0 +1,173 @@
+[
+  {
+    "horario_id": "f099f4c7-02b4-4472-854e-35cfb4a20bb6",
+    "peticiones": 20,
+    "creadas_201": 1,
+    "conflictos_409": 19,
+    "errores_5xx": 0,
+    "otros": {},
+    "prom_ms": 755.7,
+    "p95_ms": 1250.0,
+    "replicas": {
+      "api-3": 2,
+      "api-2": 2,
+      "api-1": 14,
+      "api-4": 2
+    },
+    "ronda": 1,
+    "citas_activas_en_bd": 1,
+    "una_sola_cita": true
+  },
+  {
+    "horario_id": "ba0ef210-e362-4612-a498-a5407ac8f465",
+    "peticiones": 20,
+    "creadas_201": 1,
+    "conflictos_409": 19,
+    "errores_5xx": 0,
+    "otros": {},
+    "prom_ms": 477.4,
+    "p95_ms": 677.5,
+    "replicas": {
+      "api-3": 6,
+      "api-1": 4,
+      "api-4": 4,
+      "api-2": 6
+    },
+    "ronda": 2,
+    "citas_activas_en_bd": 1,
+    "una_sola_cita": true
+  },
+  {
+    "horario_id": "0902d349-64e5-4f10-b6b3-e0782cb2395e",
+    "peticiones": 20,
+    "creadas_201": 1,
+    "conflictos_409": 19,
+    "errores_5xx": 0,
+    "otros": {},
+    "prom_ms": 507.9,
+    "p95_ms": 699.7,
+    "replicas": {
+      "api-4": 6,
+      "api-2": 4,
+      "api-3": 4,
+      "api-1": 6
+    },
+    "ronda": 3,
+    "citas_activas_en_bd": 1,
+    "una_sola_cita": true
+  },
+  {
+    "horario_id": "2ecad347-d1f9-483e-be45-270353d89982",
+    "peticiones": 50,
+    "creadas_201": 1,
+    "conflictos_409": 49,
+    "errores_5xx": 0,
+    "otros": {},
+    "prom_ms": 811.3,
+    "p95_ms": 1092.7,
+    "replicas": {
+      "api-1": 11,
+      "api-4": 13,
+      "api-2": 13,
+      "api-3": 13
+    },
+    "ronda": 1,
+    "citas_activas_en_bd": 1,
+    "una_sola_cita": true
+  },
+  {
+    "horario_id": "5b0e95c5-528d-43d6-bec5-2487946795df",
+    "peticiones": 50,
+    "creadas_201": 1,
+    "conflictos_409": 49,
+    "errores_5xx": 0,
+    "otros": {},
+    "prom_ms": 887.9,
+    "p95_ms": 1372.6,
+    "replicas": {
+      "api-1": 14,
+      "api-4": 12,
+      "api-2": 12,
+      "api-3": 12
+    },
+    "ronda": 2,
+    "citas_activas_en_bd": 1,
+    "una_sola_cita": true
+  },
+  {
+    "horario_id": "78a4e9d1-e333-473e-8e1d-cf93f751c7c5",
+    "peticiones": 50,
+    "creadas_201": 1,
+    "conflictos_409": 49,
+    "errores_5xx": 0,
+    "otros": {},
+    "prom_ms": 739.0,
+    "p95_ms": 1104.1,
+    "replicas": {
+      "api-1": 12,
+      "api-4": 12,
+      "api-3": 13,
+      "api-2": 13
+    },
+    "ronda": 3,
+    "citas_activas_en_bd": 1,
+    "una_sola_cita": true
+  },
+  {
+    "horario_id": "f174fc2b-1763-4dc8-bafa-c6b3ba1cdfdc",
+    "peticiones": 100,
+    "creadas_201": 1,
+    "conflictos_409": 99,
+    "errores_5xx": 0,
+    "otros": {},
+    "prom_ms": 1283.5,
+    "p95_ms": 1924.8,
+    "replicas": {
+      "api-3": 25,
+      "api-4": 25,
+      "api-1": 25,
+      "api-2": 25
+    },
+    "ronda": 1,
+    "citas_activas_en_bd": 1,
+    "una_sola_cita": true
+  },
+  {
+    "horario_id": "b59aa623-9b43-4590-8b0f-38c2ccd711a7",
+    "peticiones": 100,
+    "creadas_201": 1,
+    "conflictos_409": 99,
+    "errores_5xx": 0,
+    "otros": {},
+    "prom_ms": 1568.5,
+    "p95_ms": 2722.3,
+    "replicas": {
+      "api-3": 25,
+      "api-2": 25,
+      "api-1": 25,
+      "api-4": 25
+    },
+    "ronda": 2,
+    "citas_activas_en_bd": 1,
+    "una_sola_cita": true
+  },
+  {
+    "horario_id": "f966cb73-1bab-4ff0-a23c-7fccb8c2e4b4",
+    "peticiones": 100,
+    "creadas_201": 1,
+    "conflictos_409": 99,
+    "errores_5xx": 0,
+    "otros": {},
+    "prom_ms": 1857.4,
+    "p95_ms": 3149.1,
+    "replicas": {
+      "api-4": 25,
+      "api-3": 25,
+      "api-1": 25,
+      "api-2": 25
+    },
+    "ronda": 3,
+    "citas_activas_en_bd": 1,
+    "una_sola_cita": true
+  }
+]

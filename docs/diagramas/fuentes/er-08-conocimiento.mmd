@@ -1,0 +1,218 @@
+---
+title: "Modelo ER: Conocimiento clínico y propuestas"
+---
+erDiagram
+    CONOCIMIENTO_FUENTES {
+        uniqueidentifier id PK
+        varchar_60 codigo UK
+        nvarchar_200 nombre
+        nvarchar_200 organizacion
+        nvarchar_1000 url
+        varchar_120 identificador_publicacion
+        varchar_80 version_publicacion
+        date fecha_publicacion
+        datetime2 fecha_consulta
+        nvarchar_300 licencia
+        bit vigente
+    }
+    CONOCIMIENTO_ANALITOS {
+        uniqueidentifier id PK
+        varchar_30 codigo_loinc
+        nvarchar_150 nombre
+        nvarchar_1500 descripcion
+        varchar_40 unidad_canonica
+        varchar_20 tipo_valor
+        bit activo
+        datetime2 creado_en
+        datetime2 actualizado_en
+    }
+    CONOCIMIENTO_PRUEBAS_ANALITOS {
+        uniqueidentifier tipo_prueba_id PK,FK
+        uniqueidentifier analito_id PK,FK
+        bit obligatorio
+        int orden_presentacion
+    }
+    CONOCIMIENTO_REFERENCIAS {
+        uniqueidentifier id PK
+        uniqueidentifier analito_id FK
+        uniqueidentifier fuente_id FK
+        int version
+        varchar_40 unidad
+        varchar_30 sexo_aplicable
+        int edad_min_dias
+        int edad_max_dias
+        varchar_80 tipo_muestra
+        nvarchar_150 metodo_analitico
+        varchar_100 contexto
+        decimal_18_6 referencia_min
+        decimal_18_6 referencia_max
+        nvarchar_150 valor_texto_esperado
+        date fecha_inicio
+        date fecha_fin
+        varchar_20 estado
+        uniqueidentifier validado_por FK
+        datetime2 validado_en
+    }
+    CONOCIMIENTO_REGLAS {
+        uniqueidentifier id PK
+        varchar_80 codigo
+        int version
+        nvarchar_200 nombre
+        nvarchar_1500 descripcion
+        varchar_30 tipo
+        varchar_40 codigo_diagnostico
+        varchar_20 expresion_logica
+        nvarchar_2000 mensaje_propuesto
+        varchar_25 prioridad
+        varchar_20 estado
+        datetime2 vigente_desde
+        datetime2 vigente_hasta
+        uniqueidentifier aprobado_por FK
+        datetime2 aprobado_en
+        datetime2 creado_en
+    }
+    CONOCIMIENTO_REGLAS_CRITERIOS {
+        uniqueidentifier id PK
+        uniqueidentifier regla_id FK
+        uniqueidentifier analito_id FK
+        varchar_20 operador
+        decimal_18_6 umbral_numerico
+        nvarchar_100 valor_codificado
+        varchar_40 unidad
+        varchar_100 contexto
+        int orden_criterio
+    }
+    CONOCIMIENTO_REGLAS_FUENTES {
+        uniqueidentifier regla_id PK,FK
+        uniqueidentifier fuente_id PK,FK
+    }
+    CONOCIMIENTO_CONTENIDOS {
+        uniqueidentifier id PK
+        uniqueidentifier analito_id FK
+        uniqueidentifier fuente_id FK
+        varchar_10 idioma
+        varchar_40 tipo
+        nvarchar_max texto
+        nvarchar_1000 url_referencia
+        int version
+        varchar_20 estado
+        uniqueidentifier revisado_por FK
+        datetime2 revisado_en
+    }
+    PROPUESTAS_CLINICAS {
+        uniqueidentifier id PK
+        uniqueidentifier orden_id FK
+        varchar_60 version_motor
+        varchar_25 estado
+        nvarchar_max resumen_propuesto
+        datetime2 creado_en
+        uniqueidentifier revisado_por FK
+        datetime2 revisado_en
+        nvarchar_max conclusion_medica
+        timestamp version_fila
+    }
+    PROPUESTAS_HALLAZGOS {
+        uniqueidentifier id PK
+        uniqueidentifier propuesta_id FK
+        uniqueidentifier regla_id FK
+        int regla_version FK
+        varchar_30 tipo
+        nvarchar_max explicacion
+        varchar_25 estado_revision
+        nvarchar_max observacion_medica
+    }
+    PROPUESTAS_HALLAZGOS_EVIDENCIAS {
+        uniqueidentifier hallazgo_id PK,FK
+        uniqueidentifier resultado_id PK,FK
+        decimal_18_6 valor_observado
+        varchar_40 unidad_observada
+    }
+    PROPUESTAS_REVISIONES {
+        uniqueidentifier id PK
+        uniqueidentifier propuesta_id FK
+        uniqueidentifier medico_id FK
+        varchar_25 decision
+        nvarchar_2000 motivo
+        nvarchar_max conclusion_corregida
+        datetime2 revisada_en
+    }
+    HALLAZGOS_SOMBRA_SNAPSHOTS {
+        uniqueidentifier id PK
+        uniqueidentifier orden_id FK
+        varchar_60 version_regla
+        varchar_10 modo
+        bit modifica_decision
+        uniqueidentifier creado_por FK
+        datetime2 creado_en
+    }
+    HALLAZGOS_SOMBRA_ITEMS {
+        uniqueidentifier id PK
+        uniqueidentifier snapshot_id FK
+        varchar_20 hallazgo
+        varchar_60 categoria
+        decimal_18_6 corte_valor
+        varchar_20 corte_unidad
+        varchar_120 fuente
+        nvarchar_500 motivo
+    }
+    HALLAZGOS_SOMBRA_EVIDENCIAS {
+        uniqueidentifier item_id PK,FK
+        uniqueidentifier resultado_id PK,FK
+        varchar_40 rol
+        decimal_18_6 valor_observado
+        varchar_40 unidad_observada
+    }
+    HALLAZGOS_SOMBRA_EDICIONES {
+        uniqueidentifier id PK
+        uniqueidentifier snapshot_id FK
+        varchar_20 hallazgo
+        varchar_20 accion
+        varchar_60 categoria_anterior
+        varchar_60 categoria_nueva
+        nvarchar_500 motivo
+        uniqueidentifier medico_user_id FK
+        datetime2 creado_en
+    }
+    MEDICOS {
+        uniqueidentifier id PK
+    }
+    ORDENES_LABORATORIO {
+        uniqueidentifier id PK
+    }
+    RESULTADOS_LABORATORIO {
+        uniqueidentifier id PK
+    }
+    TIPOS_PRUEBA_LABORATORIO {
+        uniqueidentifier id PK
+    }
+    USUARIOS {
+        uniqueidentifier id PK
+    }
+    CONOCIMIENTO_ANALITOS ||--o{ CONOCIMIENTO_CONTENIDOS : "analito_id"
+    CONOCIMIENTO_FUENTES ||--o{ CONOCIMIENTO_CONTENIDOS : "fuente_id"
+    USUARIOS |o--o{ CONOCIMIENTO_CONTENIDOS : "revisado_por"
+    CONOCIMIENTO_ANALITOS ||--o{ CONOCIMIENTO_PRUEBAS_ANALITOS : "analito_id"
+    TIPOS_PRUEBA_LABORATORIO ||--o{ CONOCIMIENTO_PRUEBAS_ANALITOS : "tipo_prueba_id"
+    CONOCIMIENTO_ANALITOS ||--o{ CONOCIMIENTO_REFERENCIAS : "analito_id"
+    CONOCIMIENTO_FUENTES ||--o{ CONOCIMIENTO_REFERENCIAS : "fuente_id"
+    USUARIOS |o--o{ CONOCIMIENTO_REFERENCIAS : "validado_por"
+    USUARIOS |o--o{ CONOCIMIENTO_REGLAS : "aprobado_por"
+    CONOCIMIENTO_ANALITOS ||--o{ CONOCIMIENTO_REGLAS_CRITERIOS : "analito_id"
+    CONOCIMIENTO_REGLAS ||--o{ CONOCIMIENTO_REGLAS_CRITERIOS : "regla_id"
+    CONOCIMIENTO_FUENTES ||--o{ CONOCIMIENTO_REGLAS_FUENTES : "fuente_id"
+    CONOCIMIENTO_REGLAS ||--o{ CONOCIMIENTO_REGLAS_FUENTES : "regla_id"
+    USUARIOS ||--o{ HALLAZGOS_SOMBRA_EDICIONES : "medico_user_id"
+    HALLAZGOS_SOMBRA_SNAPSHOTS ||--o{ HALLAZGOS_SOMBRA_EDICIONES : "snapshot_id"
+    HALLAZGOS_SOMBRA_ITEMS ||--o{ HALLAZGOS_SOMBRA_EVIDENCIAS : "item_id"
+    RESULTADOS_LABORATORIO ||--o{ HALLAZGOS_SOMBRA_EVIDENCIAS : "resultado_id"
+    HALLAZGOS_SOMBRA_SNAPSHOTS ||--o{ HALLAZGOS_SOMBRA_ITEMS : "snapshot_id"
+    ORDENES_LABORATORIO ||--o{ HALLAZGOS_SOMBRA_SNAPSHOTS : "orden_id"
+    USUARIOS ||--o{ HALLAZGOS_SOMBRA_SNAPSHOTS : "creado_por"
+    ORDENES_LABORATORIO ||--o{ PROPUESTAS_CLINICAS : "orden_id"
+    MEDICOS |o--o{ PROPUESTAS_CLINICAS : "revisado_por"
+    PROPUESTAS_CLINICAS ||--o{ PROPUESTAS_HALLAZGOS : "propuesta_id"
+    CONOCIMIENTO_REGLAS ||--o{ PROPUESTAS_HALLAZGOS : "regla_id"
+    PROPUESTAS_HALLAZGOS ||--o{ PROPUESTAS_HALLAZGOS_EVIDENCIAS : "hallazgo_id"
+    RESULTADOS_LABORATORIO ||--o{ PROPUESTAS_HALLAZGOS_EVIDENCIAS : "resultado_id"
+    MEDICOS ||--o{ PROPUESTAS_REVISIONES : "medico_id"
+    PROPUESTAS_CLINICAS ||--o{ PROPUESTAS_REVISIONES : "propuesta_id"

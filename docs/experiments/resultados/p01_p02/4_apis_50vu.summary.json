@@ -1,0 +1,24 @@
+{
+  "prueba": "4_apis_50vu",
+  "url": "http://localhost:18080/api/v1/services",
+  "usuarios_virtuales": 50,
+  "duracion_s": 30.0,
+  "solicitudes": 7537,
+  "req_por_s": 251.2,
+  "exitosas_2xx": 7537,
+  "pct_exito": 100.0,
+  "prom_ms": 199.9,
+  "p50_ms": 157.2,
+  "p95_ms": 496.9,
+  "p99_ms": 606.9,
+  "max_ms": 794.3,
+  "codigos": {
+    "200": 7537
+  },
+  "replicas": {
+    "api-1": 1885,
+    "api-2": 1885,
+    "api-3": 1883,
+    "api-4": 1884
+  }
+}

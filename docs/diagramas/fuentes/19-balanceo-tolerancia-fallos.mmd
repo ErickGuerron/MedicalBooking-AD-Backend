@@ -1,0 +1,24 @@
+---
+title: "Balanceo de carga y tolerancia a fallos en dos niveles"
+---
+flowchart TB
+    CL["Clientes"] --> LB
+    LB{"Azure Load Balancer<br/>capa 4 · hash de 5 tuplas"}
+    LB -- "sonda /health/live OK" --> N1
+    LB -- "sonda /health/live OK" --> N2
+    LB -. "sonda falla 2 veces → VM fuera del grupo" .-> X2["VM caída"]
+    subgraph VM1
+        N1{"Nginx · capa 7<br/>round-robin"}
+        N1 --> A1["api-1"]
+        N1 --> A2["api-2"]
+        N1 -. "max_fails=2, fail_timeout=10s<br/>proxy_next_upstream (no POST)" .-> A2
+    end
+    subgraph VM2
+        N2{"Nginx · capa 7<br/>round-robin"}
+        N2 --> A3["api-3"]
+        N2 --> A4["api-4"]
+    end
+    A1 & A2 & A3 & A4 --> DB[("Azure SQL<br/>estado compartido")]
+    note1["Caída de una API: Nginx la retira y reintenta en la otra réplica local"]
+    note2["Caída de una VM: el LB deja de enviarle conexiones nuevas"]
+    note3["Caída de Azure SQL: /health/live sigue en 200; lecturas de contingencia desde Supabase"]

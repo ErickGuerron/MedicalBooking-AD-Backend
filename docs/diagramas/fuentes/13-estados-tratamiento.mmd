@@ -1,0 +1,8 @@
+stateDiagram-v2
+    [*] --> ACTIVO: médico registra el tratamiento en la cita
+    ACTIVO --> SUSPENDIDO
+    SUSPENDIDO --> ACTIVO
+    ACTIVO --> FINALIZADO: requiere fecha_fin
+    SUSPENDIDO --> FINALIZADO: requiere fecha_fin
+    FINALIZADO --> [*]
+    note right of FINALIZADO: estado terminal, no se reabre.<br/>Cambio concurrente → 409; transición inválida → 422

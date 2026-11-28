@@ -137,7 +137,9 @@ def _positive_int_query(name: str) -> int | None:
     return value
 
 
-def _summary_json(appointment: AppointmentSummary) -> dict[str, Any]:
+def _summary_json(
+    appointment: AppointmentSummary, refund: tuple[str | None, Any] | None = None
+) -> dict[str, Any]:
     item: dict[str, Any] = {
         "id": appointment.id,
         "estado": appointment.estado,
@@ -159,6 +161,16 @@ def _summary_json(appointment: AppointmentSummary) -> dict[str, Any]:
         item["medico"] = medico_data
     if appointment.tiene_aprobacion:
         item["tiene_aprobacion"] = True
+    if appointment.pago_id is not None:
+        item["pago_id"] = appointment.pago_id
+    if appointment.reembolso_estado is not None:
+        item["reembolso_estado"] = appointment.reembolso_estado
+    if refund is not None:
+        blocked_by, available_at = refund
+        item["reembolso_elegible"] = blocked_by is None
+        item["reembolso_motivo"] = blocked_by
+        if available_at is not None:
+            item["proximo_reembolso_disponible_en"] = available_at.isoformat()
     return item
 
 
@@ -228,9 +240,11 @@ def cancel(appointment_id: uuid.UUID) -> tuple[Response, int]:
     )
     # The cancellation is committed. Hooks run afterwards and must not change its answer.
     hook = current_app.extensions.get("medicalbooking.after_appointment_cancelled")
-    if hook is not None:
-        hook(g.actor, str(appointment_id))
-    return jsonify(_appointment_json(appointment)), 200
+    refund = hook(g.actor, str(appointment_id)) if hook is not None else None
+    response = _appointment_json(appointment)
+    if refund is not None:
+        response["reembolso"] = refund
+    return jsonify(response), 200
 
 
 @scheduling_bp.post("/appointments/<uuid:appointment_id>/consultation")
@@ -298,13 +312,35 @@ def approve_cancellation(appointment_id: uuid.UUID) -> tuple[Response, int]:
 @scheduling_bp.get("/appointments")
 @authenticated
 def list_appointments() -> tuple[Response, int]:
+    before = current_app.extensions.get("medicalbooking.before_patient_listing")
+    if before is not None:
+        try:
+            before(g.actor)
+        except Exception:  # the listing still loads when the provider check fails
+            current_app.logger.warning("pending refund check skipped")
     items = _service().list_appointments(
         g.actor,
         estado=request.args.get("estado"),
         limit=_int_query("limit", DEFAULT_PAGE_SIZE),
         offset=_int_query("offset", 0),
     )
-    return jsonify(items=[_summary_json(item) for item in items]), 200
+    eligibility = _refund_eligibility(items)
+    return jsonify(
+        items=[_summary_json(item, eligibility.get(str(item.id).lower())) for item in items]
+    ), 200
+
+
+def _refund_eligibility(items) -> dict:
+    """Refund eligibility of the listed appointments, from the payments module. Without it the rows
+    simply carry no refund advice; the listing itself still loads."""
+    hook = current_app.extensions.get("medicalbooking.refund_eligibility_for_patient")
+    if hook is None or not items:
+        return {}
+    try:
+        return hook(g.actor, [str(item.id) for item in items])
+    except Exception:  # the listing still loads when the advice cannot be read
+        current_app.logger.warning("refund eligibility skipped")
+        return {}
 
 
 @scheduling_bp.get("/appointments/cancellation-approvals")
