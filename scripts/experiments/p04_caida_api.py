@@ -49,16 +49,35 @@ def main() -> None:
     ap.add_argument("--out", default="docs/experiments/resultados")
     args = ap.parse_args()
     env = dict(os.environ, EXP_NGINX_CONF="nginx-4-replicas.conf")
-    subprocess.run(["docker", "compose", "-f", "compose.yaml", "-f",
-                    "scripts/experiments/compose.experiment.yaml", "up", "-d", "--force-recreate",
-                    "--no-deps", "balancer"], cwd=ROOT, env=env, check=True, capture_output=True)
+    subprocess.run(
+        [
+            "docker",
+            "compose",
+            "-f",
+            "compose.yaml",
+            "-f",
+            "scripts/experiments/compose.experiment.yaml",
+            "up",
+            "-d",
+            "--force-recreate",
+            "--no-deps",
+            "balancer",
+        ],
+        cwd=ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
     time.sleep(3)
     token = login(BASE, "paciente1@test.com", "Password1")
     res, events = asyncio.run(scenario(args, token))
     out = ROOT / args.out / "p04"
     s = res.save(out)
-    fases = {"antes": (0, args.caida), "durante": (args.caida, args.regreso),
-             "despues": (args.regreso + 10, args.duracion)}  # 10 s para el healthcheck al volver
+    fases = {
+        "antes": (0, args.caida),
+        "durante": (args.caida, args.regreso),
+        "despues": (args.regreso + 10, args.duracion),
+    }  # 10 s para el healthcheck al volver
     por_fase = {}
     for fase, (a, b) in fases.items():
         sub = [x for x in res.samples if a <= x.t < b]
@@ -67,14 +86,31 @@ def main() -> None:
         for x in sub:
             if x.replica:
                 reps[x.replica] = reps.get(x.replica, 0) + 1
-        por_fase[fase] = {"desde_s": a, "hasta_s": b, "solicitudes": len(sub), "ok": ok,
-                          "pct_exito": round(100 * ok / len(sub), 2) if sub else 0,
-                          "fallidas": len(sub) - ok, "replicas": dict(sorted(reps.items()))}
-    reporte = {"resumen": s, "eventos": events, "fases": por_fase, "por_segundo": per_second(res.samples)}
-    (out / "reporte.json").write_text(json.dumps(reporte, ensure_ascii=False, indent=2), encoding="utf-8")
+        por_fase[fase] = {
+            "desde_s": a,
+            "hasta_s": b,
+            "solicitudes": len(sub),
+            "ok": ok,
+            "pct_exito": round(100 * ok / len(sub), 2) if sub else 0,
+            "fallidas": len(sub) - ok,
+            "replicas": dict(sorted(reps.items())),
+        }
+    reporte = {
+        "resumen": s,
+        "eventos": events,
+        "fases": por_fase,
+        "por_segundo": per_second(res.samples),
+    }
+    (out / "reporte.json").write_text(
+        json.dumps(reporte, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     print(json.dumps({"eventos": events, "fases": por_fase}, ensure_ascii=False, indent=1))
-    subprocess.run(["docker", "compose", "up", "-d", "--force-recreate", "--no-deps", "balancer"],
-                   cwd=ROOT, check=True, capture_output=True)
+    subprocess.run(
+        ["docker", "compose", "up", "-d", "--force-recreate", "--no-deps", "balancer"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
 
 
 if __name__ == "__main__":

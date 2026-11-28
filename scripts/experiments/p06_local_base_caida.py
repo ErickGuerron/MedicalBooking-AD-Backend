@@ -28,14 +28,28 @@ def probe(fase: str, headers: dict) -> list[dict]:
     calls = [
         ("GET /health/live", lambda: httpx.get(B + "/health/live")),
         ("GET /health/ready", lambda: httpx.get(B + "/health/ready")),
-        ("POST /api/v1/auth/login", lambda: httpx.post(B + "/api/v1/auth/login", json={
-            "email": "nadie@example.invalid", "password": "x"})),
-        ("GET /api/v1/appointments (lectura)", lambda: httpx.get(B + "/api/v1/appointments", headers=headers)),
-        ("POST /api/v1/appointments (escritura)", lambda: httpx.post(
-            B + "/api/v1/appointments", headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
-            json={"horario_id": str(uuid.uuid4()), "servicio_id": str(uuid.uuid4())})),
-        ("GET /api/v1/me/resultados-contingencia", lambda: httpx.get(
-            B + "/api/v1/me/resultados-contingencia", headers=headers)),
+        (
+            "POST /api/v1/auth/login",
+            lambda: httpx.post(
+                B + "/api/v1/auth/login", json={"email": "nadie@example.invalid", "password": "x"}
+            ),
+        ),
+        (
+            "GET /api/v1/appointments (lectura)",
+            lambda: httpx.get(B + "/api/v1/appointments", headers=headers),
+        ),
+        (
+            "POST /api/v1/appointments (escritura)",
+            lambda: httpx.post(
+                B + "/api/v1/appointments",
+                headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+                json={"horario_id": str(uuid.uuid4()), "servicio_id": str(uuid.uuid4())},
+            ),
+        ),
+        (
+            "GET /api/v1/me/resultados-contingencia",
+            lambda: httpx.get(B + "/api/v1/me/resultados-contingencia", headers=headers),
+        ),
     ]
     rows = []
     for name, fn in calls:
@@ -47,14 +61,23 @@ def probe(fase: str, headers: dict) -> list[dict]:
             body = {k: j[k] for k in ("status", "code", "detail", "checks", "fuente") if k in j}
         except ValueError:
             body = r.text[:120]
-        rows.append({"fase": fase, "peticion": name, "http": r.status_code, "cuerpo": body,
-                     "replica": r.headers.get("x-replica-id", ""), "ms": ms})
+        rows.append(
+            {
+                "fase": fase,
+                "peticion": name,
+                "http": r.status_code,
+                "cuerpo": body,
+                "replica": r.headers.get("x-replica-id", ""),
+                "ms": ms,
+            }
+        )
     return rows
 
 
 def main() -> None:
-    tok = httpx.post(B + "/api/v1/auth/login", json={"email": "paciente1@test.com",
-                                                    "password": "Password1"}).json()["access_token"]
+    tok = httpx.post(
+        B + "/api/v1/auth/login", json={"email": "paciente1@test.com", "password": "Password1"}
+    ).json()["access_token"]
     h = {"Authorization": "Bearer " + tok}
     rows = probe("1. Base principal disponible", h)
     subprocess.run(["docker", "stop", "-t", "0", PROXY], check=True, capture_output=True)
@@ -71,8 +94,10 @@ def main() -> None:
     rows += probe("3. Base principal restaurada", h)
     out = ROOT / "docs/experiments/resultados/p06_local"
     out.mkdir(parents=True, exist_ok=True)
-    (out / "resultado.json").write_text(json.dumps({"filas": rows, "recuperacion_ready_s": recovery},
-                                                   ensure_ascii=False, indent=1), encoding="utf-8")
+    (out / "resultado.json").write_text(
+        json.dumps({"filas": rows, "recuperacion_ready_s": recovery}, ensure_ascii=False, indent=1),
+        encoding="utf-8",
+    )
     for r in rows:
         print(json.dumps(r, ensure_ascii=False))
     print("recuperacion_ready_s", recovery)

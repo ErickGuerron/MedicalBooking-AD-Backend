@@ -67,7 +67,8 @@ class Result:
         folder.mkdir(parents=True, exist_ok=True)
         summary = self.summary()
         (folder / f"{self.name}.summary.json").write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+            json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         with (folder / f"{self.name}.samples.csv").open("w", encoding="utf-8") as fh:
             fh.write("t_s,status,ms,replica\n")
             for s in self.samples:
@@ -75,8 +76,15 @@ class Result:
         return summary
 
 
-async def _vu(client: httpx.AsyncClient, url: str, headers: dict, t0: float, deadline: float,
-              out: list[Sample], think_s: float) -> None:
+async def _vu(
+    client: httpx.AsyncClient,
+    url: str,
+    headers: dict,
+    t0: float,
+    deadline: float,
+    out: list[Sample],
+    think_s: float,
+) -> None:
     while time.perf_counter() < deadline:
         start = time.perf_counter()
         try:
@@ -90,18 +98,29 @@ async def _vu(client: httpx.AsyncClient, url: str, headers: dict, t0: float, dea
             await asyncio.sleep(think_s)
 
 
-async def run_load(name: str, url: str, vus: int, duration_s: float, token: str | None = None,
-                   new_connection: bool = False, think_s: float = 0.0, verify: bool = True) -> Result:
+async def run_load(
+    name: str,
+    url: str,
+    vus: int,
+    duration_s: float,
+    token: str | None = None,
+    new_connection: bool = False,
+    think_s: float = 0.0,
+    verify: bool = True,
+) -> Result:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     if new_connection:
         headers["Connection"] = "close"
-    limits = httpx.Limits(max_connections=vus, max_keepalive_connections=0 if new_connection else vus)
+    limits = httpx.Limits(
+        max_connections=vus, max_keepalive_connections=0 if new_connection else vus
+    )
     samples: list[Sample] = []
     async with httpx.AsyncClient(timeout=30, limits=limits, verify=verify) as client:
         t0 = time.perf_counter()
         deadline = t0 + duration_s
-        await asyncio.gather(*(_vu(client, url, headers, t0, deadline, samples, think_s)
-                               for _ in range(vus)))
+        await asyncio.gather(
+            *(_vu(client, url, headers, t0, deadline, samples, think_s) for _ in range(vus))
+        )
         elapsed = time.perf_counter() - t0
     return Result(name, url, vus, elapsed, sorted(samples, key=lambda s: s.t))
 
@@ -114,9 +133,17 @@ def _worker(args: tuple) -> list[Sample]:
     return res.samples
 
 
-def run_load_mp(name: str, url: str, vus: int, duration_s: float, token: str | None = None,
-                new_connection: bool = False, think_s: float = 0.0, verify: bool = True,
-                processes: int = 8) -> Result:
+def run_load_mp(
+    name: str,
+    url: str,
+    vus: int,
+    duration_s: float,
+    token: str | None = None,
+    new_connection: bool = False,
+    think_s: float = 0.0,
+    verify: bool = True,
+    processes: int = 8,
+) -> Result:
     """Igual que run_load, pero reparte los VU entre varios procesos: un solo bucle asyncio de
     Python satura alrededor de 250-300 req/s y la medición reflejaría al cliente, no al servidor."""
     from concurrent.futures import ProcessPoolExecutor
@@ -124,7 +151,9 @@ def run_load_mp(name: str, url: str, vus: int, duration_s: float, token: str | N
     processes = max(1, min(processes, vus))
     share = [vus // processes + (1 if i < vus % processes else 0) for i in range(processes)]
     start_at = time.time() + 2.0
-    jobs = [(name, url, n, duration_s, token, new_connection, think_s, verify, start_at) for n in share]
+    jobs = [
+        (name, url, n, duration_s, token, new_connection, think_s, verify, start_at) for n in share
+    ]
     with ProcessPoolExecutor(max_workers=processes) as pool:
         parts = list(pool.map(_worker, jobs))
     samples = sorted((s for p in parts for s in p), key=lambda s: s.t)
@@ -132,8 +161,12 @@ def run_load_mp(name: str, url: str, vus: int, duration_s: float, token: str | N
 
 
 def login(base: str, email: str, password: str, verify: bool = True) -> str:
-    r = httpx.post(f"{base}/api/v1/auth/login", json={"email": email, "password": password},
-                   timeout=30, verify=verify)
+    r = httpx.post(
+        f"{base}/api/v1/auth/login",
+        json={"email": email, "password": password},
+        timeout=30,
+        verify=verify,
+    )
     r.raise_for_status()
     return r.json()["access_token"]
 
@@ -146,13 +179,15 @@ def per_second(samples: list[Sample]) -> list[dict]:
     rows = []
     for sec in sorted(buckets):
         b = buckets[sec]
-        rows.append({
-            "segundo": sec,
-            "solicitudes": len(b),
-            "ok": sum(1 for s in b if 200 <= s.status < 300),
-            "fallos": sum(1 for s in b if not 200 <= s.status < 300),
-            "replicas": dict(Counter(s.replica for s in b if s.replica)),
-        })
+        rows.append(
+            {
+                "segundo": sec,
+                "solicitudes": len(b),
+                "ok": sum(1 for s in b if 200 <= s.status < 300),
+                "fallos": sum(1 for s in b if not 200 <= s.status < 300),
+                "replicas": dict(Counter(s.replica for s in b if s.replica)),
+            }
+        )
     return rows
 
 

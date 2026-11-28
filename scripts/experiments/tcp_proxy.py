@@ -1,5 +1,6 @@
 """Reenvío TCP mínimo (asyncio). En la prueba 6 local se coloca entre las réplicas y SQL Server;
 detener este contenedor reproduce el bloqueo del firewall de Azure SQL (la conexión no llega)."""
+
 import asyncio
 import os
 

@@ -1,0 +1,6 @@
+# Scripts de experimentos: llaman a docker con argumentos fijos y el proxy TCP escucha dentro
+# de su contenedor, así que S603/S607/S104 no aplican.
+extend = "../../pyproject.toml"
+
+[lint]
+extend-ignore = ["S603", "S607", "S104", "E501"]

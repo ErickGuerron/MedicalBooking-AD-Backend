@@ -20,7 +20,14 @@ from loadlib import login, run_load, run_load_mp
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = "http://localhost:18080"
-COMPOSE = ["docker", "compose", "-f", "compose.yaml", "-f", "scripts/experiments/compose.experiment.yaml"]
+COMPOSE = [
+    "docker",
+    "compose",
+    "-f",
+    "compose.yaml",
+    "-f",
+    "scripts/experiments/compose.experiment.yaml",
+]
 
 
 def compose(*args: str, conf: str) -> None:
@@ -56,7 +63,9 @@ def main() -> None:
         ("4_apis", "nginx-4-replicas.conf", ["replica-1", "replica-2", "replica-3", "replica-4"]),
     ):
         # Solo quedan encendidas las réplicas de la configuración que se mide.
-        apagar = [r for r in ("replica-1", "replica-2", "replica-3", "replica-4") if r not in replicas]
+        apagar = [
+            r for r in ("replica-1", "replica-2", "replica-3", "replica-4") if r not in replicas
+        ]
         compose("up", "-d", *replicas, conf=conf)
         if apagar:
             compose("stop", *apagar, conf=conf)
@@ -66,19 +75,47 @@ def main() -> None:
         # Calentamiento: no se mide.
         asyncio.run(run_load("warmup", f"{BASE}/api/v1/services", 5, 5, token))
         for vus in niveles:
-            res = run_load_mp(f"{etiqueta}_{vus}vu", f"{BASE}/api/v1/services", vus,
-                              args.duracion, token, processes=args.procesos)
+            res = run_load_mp(
+                f"{etiqueta}_{vus}vu",
+                f"{BASE}/api/v1/services",
+                vus,
+                args.duracion,
+                token,
+                processes=args.procesos,
+            )
             s = res.save(out)
             s["configuracion"] = etiqueta
             resumen.append(s)
-            print(json.dumps({k: s[k] for k in ("prueba", "req_por_s", "prom_ms", "p95_ms",
-                                                 "pct_exito", "codigos", "replicas")}))
+            print(
+                json.dumps(
+                    {
+                        k: s[k]
+                        for k in (
+                            "prueba",
+                            "req_por_s",
+                            "prom_ms",
+                            "p95_ms",
+                            "pct_exito",
+                            "codigos",
+                            "replicas",
+                        )
+                    }
+                )
+            )
             time.sleep(5)
     # Se deja el entorno como estaba: cuatro réplicas y el balanceador original.
-    compose("up", "-d", "replica-1", "replica-2", "replica-3", "replica-4", conf="nginx-4-replicas.conf")
-    subprocess.run(["docker", "compose", "up", "-d", "--force-recreate", "--no-deps", "balancer"],
-                   cwd=ROOT, check=True, capture_output=True)
-    (out / "resumen.json").write_text(json.dumps(resumen, ensure_ascii=False, indent=2), encoding="utf-8")
+    compose(
+        "up", "-d", "replica-1", "replica-2", "replica-3", "replica-4", conf="nginx-4-replicas.conf"
+    )
+    subprocess.run(
+        ["docker", "compose", "up", "-d", "--force-recreate", "--no-deps", "balancer"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
+    (out / "resumen.json").write_text(
+        json.dumps(resumen, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

@@ -30,18 +30,26 @@ CREATE TABLE dbo.exp_horarios (id uniqueidentifier PRIMARY KEY, estado varchar(2
 CREATE TABLE dbo.exp_citas (id uniqueidentifier PRIMARY KEY, horario_id uniqueidentifier NOT NULL,
     estado varchar(25) NOT NULL);
 """
-INDEX = ("CREATE UNIQUE INDEX UX_exp_citas_horario_activa ON dbo.exp_citas (horario_id) "
-         "WHERE estado IN ('PENDIENTE_PAGO','CONFIRMADA');")
+INDEX = (
+    "CREATE UNIQUE INDEX UX_exp_citas_horario_activa ON dbo.exp_citas (horario_id) "
+    "WHERE estado IN ('PENDIENTE_PAGO','CONFIRMADA');"
+)
 
 
-def sin_proteccion(conn_str: str, horario: str, barrier: threading.Barrier, pausa: float, out: list):
+def sin_proteccion(
+    conn_str: str, horario: str, barrier: threading.Barrier, pausa: float, out: list
+):
     cn = pyodbc.connect(conn_str, autocommit=True)
     barrier.wait()
     try:
         estado = cn.execute("SELECT estado FROM dbo.exp_horarios WHERE id=?", horario).fetchone()[0]
         if estado == "DISPONIBLE":
             time.sleep(pausa)
-            cn.execute("INSERT INTO dbo.exp_citas VALUES (?,?,'PENDIENTE_PAGO')", str(uuid.uuid4()), horario)
+            cn.execute(
+                "INSERT INTO dbo.exp_citas VALUES (?,?,'PENDIENTE_PAGO')",
+                str(uuid.uuid4()),
+                horario,
+            )
             cn.execute("UPDATE dbo.exp_horarios SET estado='RESERVADO' WHERE id=?", horario)
             out.append("ok")
         else:
@@ -52,18 +60,24 @@ def sin_proteccion(conn_str: str, horario: str, barrier: threading.Barrier, paus
         cn.close()
 
 
-def con_proteccion(conn_str: str, horario: str, barrier: threading.Barrier, pausa: float, out: list):
+def con_proteccion(
+    conn_str: str, horario: str, barrier: threading.Barrier, pausa: float, out: list
+):
     cn = pyodbc.connect(conn_str, autocommit=False)
     barrier.wait()
     try:
-        cur = cn.execute("UPDATE dbo.exp_horarios SET estado='RESERVADO' "
-                         "WHERE id=? AND estado='DISPONIBLE'", horario)
+        cur = cn.execute(
+            "UPDATE dbo.exp_horarios SET estado='RESERVADO' " "WHERE id=? AND estado='DISPONIBLE'",
+            horario,
+        )
         if cur.rowcount != 1:
             cn.rollback()
             out.append("conflicto")
             return
         time.sleep(pausa)
-        cn.execute("INSERT INTO dbo.exp_citas VALUES (?,?,'PENDIENTE_PAGO')", str(uuid.uuid4()), horario)
+        cn.execute(
+            "INSERT INTO dbo.exp_citas VALUES (?,?,'PENDIENTE_PAGO')", str(uuid.uuid4()), horario
+        )
         cn.commit()
         out.append("ok")
     except pyodbc.IntegrityError:
@@ -90,20 +104,35 @@ def escenario(conn_str: str, nombre: str, fn, rondas: int, hilos: int, pausa: fl
         horario = str(uuid.uuid4())
         admin.execute("INSERT INTO dbo.exp_horarios VALUES (?, 'DISPONIBLE')", horario)
         barrier, out = threading.Barrier(hilos), []
-        ts = [threading.Thread(target=fn, args=(conn_str, horario, barrier, pausa, out)) for _ in range(hilos)]
+        ts = [
+            threading.Thread(target=fn, args=(conn_str, horario, barrier, pausa, out))
+            for _ in range(hilos)
+        ]
         for t in ts:
             t.start()
         for t in ts:
             t.join()
         errores += out.count("error")
-        activas.append(admin.execute("SELECT COUNT(*) FROM dbo.exp_citas WHERE horario_id=? AND "
-                                     "estado IN ('PENDIENTE_PAGO','CONFIRMADA')", horario).fetchone()[0])
+        activas.append(
+            admin.execute(
+                "SELECT COUNT(*) FROM dbo.exp_citas WHERE horario_id=? AND "
+                "estado IN ('PENDIENTE_PAGO','CONFIRMADA')",
+                horario,
+            ).fetchone()[0]
+        )
     admin.close()
     dobles = sum(1 for a in activas if a > 1)
-    return {"escenario": nombre, "rondas": rondas, "reservas_simultaneas": hilos,
-            "rondas_con_doble_reserva": dobles, "pct_rondas": round(100 * dobles / rondas, 1),
-            "max_citas_activas": max(activas), "promedio_citas_activas": round(sum(activas) / rondas, 2),
-            "errores": errores, "duracion_s": round(time.perf_counter() - t0, 1)}
+    return {
+        "escenario": nombre,
+        "rondas": rondas,
+        "reservas_simultaneas": hilos,
+        "rondas_con_doble_reserva": dobles,
+        "pct_rondas": round(100 * dobles / rondas, 1),
+        "max_citas_activas": max(activas),
+        "promedio_citas_activas": round(sum(activas) / rondas, 2),
+        "errores": errores,
+        "duracion_s": round(time.perf_counter() - t0, 1),
+    }
 
 
 def main() -> None:
@@ -115,11 +144,15 @@ def main() -> None:
     ap.add_argument("--out", default="docs/experiments/resultados")
     args = ap.parse_args()
     pausa = args.proceso_ms / 1000
-    res = [escenario(args.conn, "sin_proteccion", sin_proteccion, args.rondas, args.hilos, pausa),
-           escenario(args.conn, "con_proteccion", con_proteccion, args.rondas, args.hilos, pausa)]
+    res = [
+        escenario(args.conn, "sin_proteccion", sin_proteccion, args.rondas, args.hilos, pausa),
+        escenario(args.conn, "con_proteccion", con_proteccion, args.rondas, args.hilos, pausa),
+    ]
     out = ROOT / args.out / "p03a"
     out.mkdir(parents=True, exist_ok=True)
-    (out / "resultado.json").write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "resultado.json").write_text(
+        json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     for r in res:
         print(json.dumps(r, ensure_ascii=False))
 
