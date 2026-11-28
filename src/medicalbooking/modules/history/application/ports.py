@@ -27,6 +27,20 @@ class Entry:
 
 
 @dataclass(frozen=True)
+class PastConsultation:
+    """A closed consultation of a patient: the notes the doctor registered and who wrote them."""
+
+    id: str
+    cita_id: str
+    inicio_atencion: datetime
+    fin_atencion: datetime | None
+    observaciones: str | None
+    plan_tratamiento: str | None
+    medico_nombre: str
+    medico_registro: str | None
+
+
+@dataclass(frozen=True)
 class VitalSigns:
     id: str
     paciente_id: str
@@ -135,6 +149,10 @@ class HistoryStore(Protocol):
     def list_vitals(
         self, paciente_id: str, start: datetime | None = None, end: datetime | None = None
     ) -> list[VitalSigns]: ...
+
+    def list_consultations(self, paciente_id: str) -> list[PastConsultation]:
+        """The closed consultations of a patient, most recent first."""
+        ...
 
     def list_events(
         self,

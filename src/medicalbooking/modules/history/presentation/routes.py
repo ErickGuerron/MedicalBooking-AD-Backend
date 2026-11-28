@@ -32,7 +32,12 @@ from medicalbooking.modules.history.application.history_service import (
     HistoryService,
     HistoryView,
 )
-from medicalbooking.modules.history.application.ports import CatalogItem, Entry, VitalSigns
+from medicalbooking.modules.history.application.ports import (
+    CatalogItem,
+    Entry,
+    PastConsultation,
+    VitalSigns,
+)
 from medicalbooking.modules.history.domain.policies import (
     KIND_BY_PATH,
     MOTIVO_MAX,
@@ -258,6 +263,25 @@ def event_page_json(page: EventPage) -> dict[str, Any]:
 def read_history(paciente_id: uuid.UUID) -> tuple[Response, int]:
     view = _service().read_history(g.actor, str(paciente_id), _range())
     return jsonify(history_json(view)), 200
+
+
+def consultation_json(item: PastConsultation) -> dict[str, Any]:
+    return {
+        "id": item.id,
+        "cita_id": item.cita_id,
+        "inicio_atencion": item.inicio_atencion.isoformat(),
+        "fin_atencion": item.fin_atencion.isoformat() if item.fin_atencion else None,
+        "observaciones": item.observaciones,
+        "plan_tratamiento": item.plan_tratamiento,
+        "medico": {"nombre": item.medico_nombre, "registro_profesional": item.medico_registro},
+    }
+
+
+@history_bp.get("/patients/<uuid:paciente_id>/historia/consultas")
+@authenticated
+def read_consultations(paciente_id: uuid.UUID) -> tuple[Response, int]:
+    items = _service().list_consultations(g.actor, str(paciente_id))
+    return jsonify(items=[consultation_json(item) for item in items]), 200
 
 
 @history_bp.get("/patients/<uuid:paciente_id>/historia/eventos")

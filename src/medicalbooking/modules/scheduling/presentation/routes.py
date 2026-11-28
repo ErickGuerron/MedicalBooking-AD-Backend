@@ -249,6 +249,14 @@ def open_consultation(appointment_id: uuid.UUID) -> tuple[Response, int]:
     return jsonify(body), 201 if created else 200
 
 
+@scheduling_bp.post("/appointments/<uuid:appointment_id>/no-show")
+@authenticated
+def mark_no_show(appointment_id: uuid.UUID) -> tuple[Response, int]:
+    """The doctor of the agenda records that the patient did not attend a confirmed appointment."""
+    _service().mark_no_show(g.actor, str(appointment_id))
+    return jsonify(id=str(appointment_id), estado="NO_ASISTIO"), 200
+
+
 @scheduling_bp.post("/appointments/<uuid:appointment_id>/consultation/close")
 @authenticated
 def close_consultation(appointment_id: uuid.UUID) -> tuple[Response, int]:
