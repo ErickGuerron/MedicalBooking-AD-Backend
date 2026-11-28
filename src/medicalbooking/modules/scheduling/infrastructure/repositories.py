@@ -443,6 +443,28 @@ class SqlSchedulingStore:
             ).first()
         return found is not None
 
+    def week_confirmed(self, medico_id: str, semana: date) -> bool:
+        with self._engine.connect() as conn:
+            found = conn.execute(
+                text(
+                    "SELECT 1 FROM horarios_semana_confirmada WHERE medico_id = :m AND semana = :s"
+                ),
+                {"m": medico_id, "s": semana},
+            ).first()
+        return found is not None
+
+    def confirm_week(self, medico_id: str, semana: date, now: datetime) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(
+                text(
+                    "IF NOT EXISTS (SELECT 1 FROM horarios_semana_confirmada "
+                    "WHERE medico_id = :m AND semana = :s) "
+                    "INSERT INTO horarios_semana_confirmada (medico_id, semana, confirmado_en) "
+                    "VALUES (:m, :s, :ahora)"
+                ),
+                {"m": medico_id, "s": semana, "ahora": _utc_naive(now)},
+            )
+
     def replace_work_blocks(
         self, medico_id: str, blocks: list[WorkBlock], effective_from: date, now: datetime
     ) -> None:
@@ -487,6 +509,11 @@ class SqlSchedulingStore:
                         "ahora": moment,
                     },
                 )
+            # A changed week is no longer confirmed: the administrator generates it again.
+            conn.execute(
+                text("DELETE FROM horarios_semana_confirmada WHERE medico_id = :m AND semana = :d"),
+                {"m": medico_id, "d": effective_from},
+            )
             # Replica event (replica-work-hours S1): the whole week in the same transaction.
             append_outbox(
                 conn,

@@ -35,6 +35,8 @@ class FakeHoursStore:
     last_effective: date | None = None
     consultorios: set[str] = field(default_factory=set)
     slots: set[tuple[str, datetime]] = field(default_factory=set)
+    # Weeks whose slots the administrator generated: (medico, Monday).
+    confirmed: set[tuple[str, date]] = field(default_factory=set)
     audit: list = field(default_factory=list)
 
     def doctor_profile_for_user(self, user_id):
@@ -58,6 +60,13 @@ class FakeHoursStore:
     def replace_work_blocks(self, medico_id, blocks, effective_from, now):
         self.versions.setdefault(medico_id, {})[effective_from] = list(blocks)
         self.last_effective = effective_from
+        self.confirmed.discard((medico_id, effective_from))
+
+    def week_confirmed(self, medico_id, semana):
+        return (medico_id, semana) in self.confirmed
+
+    def confirm_week(self, medico_id, semana, now):
+        self.confirmed.add((medico_id, semana))
 
     def consultorio_is_active(self, consultorio_id):
         return consultorio_id in self.consultorios
@@ -317,3 +326,48 @@ def test_the_planned_week_keeps_the_hours_it_was_planned_with() -> None:
 
     assert [item.inicio_utc.astimezone(UTC).hour for item in current] == [13]
     assert [item.inicio_utc.astimezone(UTC).hour for item in following] == [19]
+
+
+# ---------- the administrator confirms a week by generating its slots ----------
+
+
+def test_next_week_is_confirmed_only_once_the_administrator_generates_it() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    doctor = _doctor_user(store, medico)
+    service = _service(store)
+    service.set_my_work_hours(doctor, [_block(0, "08:00", "10:00")])
+    next_week = date(2026, 11, 30)
+
+    assert service.get_my_work_hours(doctor).proximo_confirmado is False
+
+    service.generate_week(_admin(), medico.medico_id, CONSULTORIO, next_week)
+
+    assert service.get_my_work_hours(doctor).proximo_confirmado is True
+
+
+def test_changing_a_confirmed_week_un_confirms_it_until_it_is_generated_again() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    doctor = _doctor_user(store, medico)
+    service = _service(store)
+    next_week = date(2026, 11, 30)
+    service.set_my_work_hours(doctor, [_block(0, "08:00", "10:00")])
+    service.generate_week(_admin(), medico.medico_id, CONSULTORIO, next_week)
+
+    hours = service.set_my_work_hours(doctor, [_block(0, "14:00", "16:00")])
+
+    assert hours.proximo_confirmado is False
+    assert service.generate_week(_admin(), medico.medico_id, CONSULTORIO, next_week) == (2, 0)
+    assert service.get_my_work_hours(doctor).proximo_confirmado is True
+
+
+def test_a_week_without_declared_hours_is_not_confirmed_by_generating_it_elsewhere() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    doctor = _doctor_user(store, medico)
+    service = _service(store)
+    service.set_my_work_hours(doctor, [_block(0, "08:00", "10:00")])
+    service.generate_week(_admin(), medico.medico_id, CONSULTORIO, date(2026, 11, 23))
+
+    assert service.get_my_work_hours(doctor).proximo_confirmado is False

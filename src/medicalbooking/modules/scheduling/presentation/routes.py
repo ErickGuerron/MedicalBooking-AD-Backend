@@ -503,6 +503,7 @@ def _hours_json(hours: Any) -> dict[str, Any]:
         "vigente_desde": hours.vigente_desde.isoformat(),
         "actual": [_block_json(block) for block in hours.actual],
         "proximo": [_block_json(block) for block in hours.proximo],
+        "proximo_confirmado": hours.proximo_confirmado,
     }
 
 
