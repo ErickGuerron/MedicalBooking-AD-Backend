@@ -349,6 +349,12 @@ def scheduling_fragment() -> dict[str, Any]:
                             required=False,
                             schema={"type": "string", "format": "uuid"},
                         ),
+                        _query(
+                            "sede_id",
+                            "Optional: only the slots whose consultorio belongs to this sede",
+                            required=False,
+                            schema={"type": "string", "format": "uuid"},
+                        ),
                     ],
                     "responses": {
                         "200": _json_response("Free slots", "AvailabilityResponse"),
@@ -873,6 +879,23 @@ def scheduling_fragment() -> dict[str, Any]:
                             "type": "boolean",
                             "description": "True when cancellation approval is already registered",
                         },
+                        "consultorio": {
+                            "type": "object",
+                            "description": "Where the appointment is attended (additive, optional)",
+                            "required": ["id", "nombre", "sede"],
+                            "properties": {
+                                "id": {"type": "string", "format": "uuid"},
+                                "nombre": {"type": "string"},
+                                "sede": {
+                                    "type": "object",
+                                    "required": ["id", "nombre"],
+                                    "properties": {
+                                        "id": {"type": "string", "format": "uuid"},
+                                        "nombre": {"type": "string"},
+                                    },
+                                },
+                            },
+                        },
                         "id": {"type": "string", "format": "uuid"},
                         "estado": {"type": "string", "enum": sorted(APPOINTMENT_STATES)},
                         "inicio": {"type": "string", "format": "date-time"},
@@ -938,6 +961,23 @@ def scheduling_fragment() -> dict[str, Any]:
                             "properties": {
                                 "id": {"type": "string", "format": "uuid"},
                                 "nombre": {"type": "string"},
+                            },
+                        },
+                        "consultorio": {
+                            "type": "object",
+                            "description": "Where the slot is attended (additive, optional)",
+                            "required": ["id", "nombre", "sede"],
+                            "properties": {
+                                "id": {"type": "string", "format": "uuid"},
+                                "nombre": {"type": "string"},
+                                "sede": {
+                                    "type": "object",
+                                    "required": ["id", "nombre"],
+                                    "properties": {
+                                        "id": {"type": "string", "format": "uuid"},
+                                        "nombre": {"type": "string"},
+                                    },
+                                },
                             },
                         },
                     },

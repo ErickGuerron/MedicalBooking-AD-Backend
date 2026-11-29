@@ -103,6 +103,7 @@ class SchedulingService:
         medico_id: str | None = None,
         especialidad_id: int | None = None,
         servicio_id: str | None = None,
+        sede_id: str | None = None,
     ) -> list[AvailableSlot]:
         _require(actor, PERM_BOOK)
         validate_window(start, end)
@@ -123,6 +124,7 @@ class SchedulingService:
             franja=franja,
             now=now,
             duracion_min=duration,
+            sede_id=sede_id,
         )
 
     def book(

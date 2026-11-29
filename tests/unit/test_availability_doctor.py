@@ -36,6 +36,7 @@ class NamedStore(FakeStore):
         franja=None,
         now=None,
         duracion_min=None,
+        sede_id=None,
     ):
         self.calls.append({"medico_id": medico_id, "especialidad_id": especialidad_id})
         begin = NOW + timedelta(days=1)

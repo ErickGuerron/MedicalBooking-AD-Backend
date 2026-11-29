@@ -64,6 +64,10 @@ class Row:
     tiene_aprobacion: bool = False
     pago_id: str | None = None
     reembolso_estado: str | None = None
+    consultorio_id: str | None = None
+    consultorio_nombre: str | None = None
+    sede_id: str | None = None
+    sede_nombre: str | None = None
 
 
 def _doctor_fields(row: Row) -> dict:
