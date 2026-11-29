@@ -205,7 +205,7 @@ def test_the_week_offers_one_hour_slots_in_each_window() -> None:
     assert all(item.fin_utc - item.inicio_utc == timedelta(minutes=60) for item in proposal)
 
 
-def test_a_morning_block_from_nine_to_twelve_offers_only_the_sample_hour() -> None:
+def test_a_morning_block_from_nine_to_twelve_offers_three_sample_hours() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
     store.blocks[medico.medico_id] = [_block(0, "09:00", "12:00")]
@@ -213,7 +213,9 @@ def test_a_morning_block_from_nine_to_twelve_offers_only_the_sample_hour() -> No
     proposal = _service(store).propose_week(_admin(), medico.medico_id, MONDAY)
 
     assert [(item.inicio_utc.astimezone(UTC).hour, item.franja) for item in proposal] == [
-        (14, "MANANA")
+        (14, "MANANA"),
+        (15, "MANANA"),
+        (16, "MANANA"),
     ]
 
 
