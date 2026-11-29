@@ -17,7 +17,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from medicalbooking.config import Settings
 from medicalbooking.modules.laboratory.application.order_report import render_order_report
@@ -43,7 +43,10 @@ from medicalbooking.shared.infrastructure.database import create_database_engine
 
 logger = logging.getLogger(__name__)
 
-BATCH_SIZE = 50
+BATCH_SIZE = 200
+# Sends per run stop after this budget, so a per-minute schedule never overlaps with itself.
+RUN_BUDGET = timedelta(seconds=50)
+WORKERS = 8
 
 
 def missing_configuration(settings: Settings) -> list[str]:
@@ -58,7 +61,7 @@ def missing_configuration(settings: Settings) -> list[str]:
 
 def run(dispatcher) -> int:
     try:
-        report = dispatcher.send_due(BATCH_SIZE)
+        report = dispatcher.drain(batch_size=BATCH_SIZE, budget=RUN_BUDGET, workers=WORKERS)
     except Exception as error:
         # Log the error type only: the message may carry the api key or connection data.
         logger.error("notification run failed: %s", type(error).__name__)

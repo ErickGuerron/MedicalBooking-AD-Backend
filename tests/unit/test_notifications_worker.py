@@ -19,7 +19,7 @@ class _Dispatcher:
         self._report = report
         self._error = error
 
-    def send_due(self, limit: int) -> SendReport:
+    def drain(self, batch_size: int, budget=None, workers: int = 8) -> SendReport:
         if self._error is not None:
             raise self._error
         return self._report

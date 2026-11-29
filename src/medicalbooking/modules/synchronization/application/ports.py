@@ -62,3 +62,9 @@ class OutboxStore(Protocol):
     ) -> list[DeliveryClaim]: ...
 
     def complete(self, claim: DeliveryClaim, outcome: DeliveryOutcome, now: datetime) -> bool: ...
+
+    def complete_many(
+        self, items: list[tuple[DeliveryClaim, DeliveryOutcome]], now: datetime
+    ) -> int:
+        """Write a batch of outcomes in one transaction. Returns how many still held their lease."""
+        ...
