@@ -362,3 +362,11 @@ def auto_refund_after_cancel(actor, cita_id: str) -> dict | None:
     Registered by the composition root. It never raises; see request_after_cancellation.
     """
     return _refunds().request_after_cancellation(actor, cita_id)
+
+
+def refund_unusable_visit(session_id: str) -> dict | None:
+    """Hook after a payment confirmation: refund it when its visit could not be reactivated.
+
+    Registered by the composition root. It never raises; see request_after_unusable_visit.
+    """
+    return _refunds().request_after_unusable_visit(session_id)
