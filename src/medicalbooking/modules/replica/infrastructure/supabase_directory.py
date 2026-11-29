@@ -66,9 +66,30 @@ def read_directory(engine: Engine) -> DirectorySnapshot:
                 )
             ).all()
         )
+        citas_lugar = tuple(
+            (
+                canonical_id(row.cita_id),
+                canonical_id(row.consultorio_id),
+                row.consultorio_nombre,
+                canonical_id(row.sede_id),
+                row.sede_nombre,
+            )
+            for row in conn.execute(
+                text(
+                    "SELECT c.id AS cita_id, co.id AS consultorio_id, "
+                    "co.nombre AS consultorio_nombre, s.id AS sede_id, s.nombre AS sede_nombre "
+                    "FROM citas AS c "
+                    "JOIN horarios_disponibles AS h ON h.id = c.horario_id "
+                    "JOIN agendas AS a ON a.id = h.agenda_id "
+                    "JOIN consultorios AS co ON co.id = a.consultorio_id "
+                    "JOIN sedes AS s ON s.id = co.sede_id"
+                )
+            ).all()
+        )
     return DirectorySnapshot(
         especialidades=especialidades,
         medicos=medicos,
         servicios=servicios,
         citas_medico=citas_medico,
+        citas_lugar=citas_lugar,
     )
