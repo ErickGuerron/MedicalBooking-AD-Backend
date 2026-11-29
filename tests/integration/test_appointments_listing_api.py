@@ -212,12 +212,14 @@ def test_estado_filter_returns_only_that_state(app, engine) -> None:
     assert all(item["estado"] == "CANCELADA" for item in response.get_json()["items"])
 
 
-def test_laboratory_user_gets_403(app, engine) -> None:
+def test_laboratory_user_lists_only_its_own_samples(app, engine) -> None:
     lab = _user(engine, "LABORATORISTA")
 
     response = app.test_client().get(PATH, headers=_headers(app, lab))
 
-    assert response.status_code == 403
+    # The laboratory has its own agenda of sample collections: a fresh one holds none.
+    assert response.status_code == 200
+    assert response.get_json()["items"] == []
 
 
 @pytest.mark.parametrize(

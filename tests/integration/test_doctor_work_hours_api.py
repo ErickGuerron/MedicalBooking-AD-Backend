@@ -130,7 +130,8 @@ def test_the_administrator_proposes_and_generates_slots_once(app, engine) -> Non
     second = client.post("/api/v1/admin/horarios/generar", json=body, headers=admin)
 
     assert proposal.status_code == 200, proposal.get_json()
-    assert {item["franja"] for item in proposal.get_json()["items"]} == {"MANANA", "TARDE"}
+    # A doctor's week offers consultations only; sample collection is the laboratory's agenda.
+    assert {item["franja"] for item in proposal.get_json()["items"]} == {"TARDE"}
     assert first.status_code == 201, first.get_json()
     assert first.get_json()["creados"] == proposal.get_json()["total"]
     assert second.get_json() == {"creados": 0, "existentes": first.get_json()["creados"]}
@@ -183,8 +184,9 @@ def test_a_service_books_only_into_its_own_window(app, engine) -> None:
         f"/api/v1/availability?{window}&servicio_id={consultation}", headers=patient
     ).get_json()["items"]
 
-    assert morning and afternoon
-    assert all(datetime.fromisoformat(i["inicio_utc"]).astimezone(UTC).hour < 15 for i in morning)
+    # The doctor's agenda has no morning slots: a sample booking finds none there.
+    assert morning == []
+    assert afternoon
     assert all(
         datetime.fromisoformat(i["inicio_utc"]).astimezone(UTC).hour >= 17 for i in afternoon
     )
