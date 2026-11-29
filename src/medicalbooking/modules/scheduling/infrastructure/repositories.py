@@ -510,6 +510,50 @@ class SqlSchedulingStore:
                 {"m": medico_id, "s": semana, "ahora": _utc_naive(now)},
             )
 
+    def unconfirm_week(self, medico_id: str, semana: date) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM horarios_semana_confirmada WHERE medico_id = :m AND semana = :s"),
+                {"m": medico_id, "s": semana},
+            )
+
+    def version_starts_on(self, medico_id: str, day: date) -> bool:
+        with self._engine.connect() as conn:
+            found = conn.execute(
+                text(
+                    "SELECT 1 FROM horarios_trabajo_version "
+                    "WHERE medico_id = :m AND vigente_desde = :d"
+                ),
+                {"m": medico_id, "d": day},
+            ).first()
+        return found is not None
+
+    def slot_starts_with_history(self, medico_id: str, since: datetime) -> set[datetime]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT DISTINCT h.inicio_utc FROM horarios_disponibles h "
+                    "JOIN agendas a ON a.id = h.agenda_id "
+                    "JOIN citas c ON c.horario_id = h.id "
+                    "WHERE a.medico_id = :m AND h.inicio_utc >= :desde"
+                ),
+                {"m": medico_id, "desde": _utc_naive(since)},
+            ).all()
+        return {row.inicio_utc.replace(tzinfo=UTC) for row in rows}
+
+    def delete_slots(self, medico_id: str, starts: list[datetime]) -> None:
+        with self._engine.begin() as conn:
+            for start in starts:
+                conn.execute(
+                    text(
+                        "DELETE h FROM horarios_disponibles h "
+                        "JOIN agendas a ON a.id = h.agenda_id "
+                        "WHERE a.medico_id = :m AND h.inicio_utc = :s "
+                        "AND NOT EXISTS (SELECT 1 FROM citas c WHERE c.horario_id = h.id)"
+                    ),
+                    {"m": medico_id, "s": _utc_naive(start)},
+                )
+
     def replace_work_blocks(
         self, medico_id: str, blocks: list[WorkBlock], effective_from: date, now: datetime
     ) -> None:

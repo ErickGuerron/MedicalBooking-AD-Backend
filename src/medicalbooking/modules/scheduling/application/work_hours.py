@@ -35,6 +35,8 @@ from medicalbooking.shared.domain.errors import Conflict, Forbidden, NotFound, V
 
 # How far ahead the administrator can create a week of slots.
 MAX_WEEKS_AHEAD = 12
+# Hours that start within this margin from now cannot change in the week in progress.
+CURRENT_WEEK_LOCK = timedelta(hours=2)
 
 
 def next_monday(today: date) -> date:
@@ -51,6 +53,20 @@ class DoctorHours:
     vigente_desde: date
     # Whether the administrator already generated the slots of next week.
     proximo_confirmado: bool
+    # Hours starting before this instant cannot change in the week in progress.
+    corte_semana_actual: datetime
+
+
+def _week_starts(blocks: list[WorkBlock], semana: date) -> set[datetime]:
+    """UTC start of every one-hour slot the blocks offer in the week that starts on `semana`."""
+    starts: set[datetime] = set()
+    for offset in range(7):
+        day = semana + timedelta(days=offset)
+        for block in blocks:
+            if block.dia_semana == day.weekday():
+                for start in slot_starts(block, SLOT_MINUTES):
+                    starts.add(datetime.combine(day, start, BRANCH_TZ).astimezone(UTC))
+    return starts
 
 
 def _require(actor: AccessProfile, permission: str) -> None:
@@ -82,6 +98,37 @@ class WorkHoursService:
         effective = next_monday(now.astimezone(BRANCH_TZ).date())
         self._store.replace_work_blocks(doctor.medico_id, list(blocks), effective, now)
         self._audit(actor, "horario_trabajo", doctor.medico_id, "declarar_horario", now)
+        return self._hours_of(doctor.medico_id)
+
+    def set_current_week_hours(self, actor: AccessProfile, blocks: list[WorkBlock]) -> DoctorHours:
+        """Change the hours of the week in progress. Slots inside the margin stay as they are.
+
+        Free slots of removed hours are deleted; the week is un-confirmed so the administrator
+        generates the slots of hours added to it.
+        """
+        _require(actor, PERM_DECLARE_HOURS)
+        doctor = self._own_doctor(actor)
+        validate_work_blocks(blocks)
+        now = self._clock()
+        today = now.astimezone(BRANCH_TZ).date()
+        semana = today - timedelta(days=today.weekday())
+        corte = now + CURRENT_WEEK_LOCK
+        before = _week_starts(self._store.get_work_blocks(doctor.medico_id, today), semana)
+        after = _week_starts(blocks, semana)
+        if {s for s in before if s < corte} != {s for s in after if s < corte}:
+            raise ValidationFailed("Hours that start within two hours or have passed cannot change")
+        removed = {s for s in before - after if s >= corte}
+        if removed & self._store.slot_starts_with_history(doctor.medico_id, corte):
+            raise Conflict("There are appointments in the hours you are removing")
+        next_monday = semana + timedelta(days=7)
+        if not self._store.version_starts_on(doctor.medico_id, next_monday):
+            # Next week keeps the hours it has; the change below applies from today on.
+            kept = self._store.get_work_blocks(doctor.medico_id, next_monday)
+            self._store.replace_work_blocks(doctor.medico_id, kept, next_monday, now)
+        self._store.delete_slots(doctor.medico_id, sorted(removed))
+        self._store.replace_work_blocks(doctor.medico_id, list(blocks), today, now)
+        self._store.unconfirm_week(doctor.medico_id, semana)
+        self._audit(actor, "horario_trabajo", doctor.medico_id, "declarar_horario_semana", now)
         return self._hours_of(doctor.medico_id)
 
     # ---------- the administrator ----------
@@ -148,8 +195,9 @@ class WorkHoursService:
         doctor = self._active_doctor(medico_id)
         if not self._store.declared_hours_exist(doctor.medico_id):
             raise Conflict("The doctor has not declared work hours")
-        # The hours in force on that Monday: a later change never alters the week already planned.
-        return doctor, self._store.get_work_blocks(doctor.medico_id, semana)
+        today = self._clock().astimezone(BRANCH_TZ).date()
+        # The hours in force from that Monday on, or from today for the week in progress.
+        return doctor, self._store.get_work_blocks(doctor.medico_id, max(semana, today))
 
     def _hours_of(self, medico_id: str) -> DoctorHours:
         today = self._clock().astimezone(BRANCH_TZ).date()
@@ -159,6 +207,7 @@ class WorkHoursService:
             proximo=tuple(self._store.get_work_blocks(medico_id, semana)),
             vigente_desde=semana,
             proximo_confirmado=self._store.week_confirmed(medico_id, semana),
+            corte_semana_actual=self._clock() + CURRENT_WEEK_LOCK,
         )
 
     def _validate_week(self, semana: date) -> None:

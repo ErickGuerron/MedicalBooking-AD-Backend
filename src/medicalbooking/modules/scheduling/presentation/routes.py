@@ -513,12 +513,22 @@ def my_work_hours() -> tuple[Response, int]:
 @scheduling_bp.put("/me/horario-trabajo")
 @authenticated
 def set_my_work_hours() -> tuple[Response, int]:
+    return jsonify(_hours_json(_work_hours().set_my_work_hours(g.actor, _request_blocks()))), 200
+
+
+@scheduling_bp.put("/me/horario-trabajo/semana-actual")
+@authenticated
+def set_my_current_week_hours() -> tuple[Response, int]:
+    blocks = _request_blocks()
+    return jsonify(_hours_json(_work_hours().set_current_week_hours(g.actor, blocks))), 200
+
+
+def _request_blocks() -> list[WorkBlock]:
     body = _validate(WorkHoursRequest)
-    blocks = [
+    return [
         WorkBlock(dia_semana=item.dia_semana, inicio=_hhmm(item.inicio), fin=_hhmm(item.fin))
         for item in body.bloques
     ]
-    return jsonify(_hours_json(_work_hours().set_my_work_hours(g.actor, blocks))), 200
 
 
 def _hours_json(hours: Any) -> dict[str, Any]:
@@ -528,6 +538,7 @@ def _hours_json(hours: Any) -> dict[str, Any]:
         "actual": [_block_json(block) for block in hours.actual],
         "proximo": [_block_json(block) for block in hours.proximo],
         "proximo_confirmado": hours.proximo_confirmado,
+        "corte_semana_actual": hours.corte_semana_actual.isoformat(),
     }
 
 
