@@ -15,22 +15,22 @@ from medicalbooking.shared.domain.errors import ValidationFailed
 
 BRANCH_TZ = timezone(timedelta(hours=-5))
 
-# ASSUMPTION: opening and closing are the hours the seed has always used. Confirm with the clinic.
+# The doctor sets any hours inside the clinic day, which ends at 22:00. No daily block limit.
 CLINIC_OPENS = time(8, 0)
-CLINIC_CLOSES = time(17, 0)
+CLINIC_CLOSES = time(22, 0)
 
 # Franja names are the values stored in servicios_medicos.franja.
-MANANA = "MANANA"  # sample collection: slots that start from 08:00 and end by 12:00
-TARDE = "TARDE"  # consultations: slots that start from 12:00 and end by 17:00 (ASSUMPTION)
+MANANA = "MANANA"  # sample collection: from 08:00 until noon
+TARDE = "TARDE"  # consultations: from noon until 22:00
 FRANJAS: dict[str, tuple[time, time]] = {
     MANANA: (time(8, 0), time(12, 0)),
-    TARDE: (time(12, 0), time(17, 0)),
+    TARDE: (time(12, 0), time(22, 0)),
 }
 
 WORK_STEP_MINUTES = 15
-# Every appointment is one hour: the clinic plans a week as one-hour slots.
-SLOT_MINUTES = 60
-MAX_BLOCKS_PER_DAY = 4
+# The grid: slots are 15 minutes. A service takes its own duracion_min (consultation: 60 minutes,
+# so four consecutive slots); the slot is the unit of the grid, not of the appointment.
+SLOT_MINUTES = 15
 
 
 @dataclass(frozen=True)
@@ -64,8 +64,6 @@ def validate_work_blocks(blocks: Sequence[WorkBlock]) -> None:
             raise ValidationFailed("Work hours must start and end on a 15-minute step")
         per_day.setdefault(block.dia_semana, []).append(block)
     for day_blocks in per_day.values():
-        if len(day_blocks) > MAX_BLOCKS_PER_DAY:
-            raise ValidationFailed("A day can have at most four work blocks")
         ordered = sorted(day_blocks, key=lambda b: b.inicio)
         for earlier, later in zip(ordered, ordered[1:], strict=False):
             if later.inicio < earlier.fin:

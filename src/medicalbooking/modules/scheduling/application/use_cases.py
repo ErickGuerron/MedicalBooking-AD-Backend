@@ -25,7 +25,11 @@ from medicalbooking.modules.scheduling.application.ports import (
     ReserveStatus,
     SchedulingStore,
 )
-from medicalbooking.modules.scheduling.domain.clinic_hours import BRANCH_TZ, franja_of_start
+from medicalbooking.modules.scheduling.domain.clinic_hours import (
+    BRANCH_TZ,
+    SLOT_MINUTES,
+    franja_of_start,
+)
 from medicalbooking.modules.scheduling.domain.policies import (
     CONSULTATION_APPOINTMENT_STATES,
     NO_SHOW_APPOINTMENT_STATES,
@@ -104,6 +108,7 @@ class SchedulingService:
             return []
         # A service offers only the slots of its own window (morning samples, afternoon visits).
         franja = self._store.service_franja(servicio_id) if servicio_id else None
+        duration = self._store.service_duration(servicio_id) if servicio_id else None
         return self._store.list_available(
             effective_start,
             end,
@@ -112,6 +117,7 @@ class SchedulingService:
             especialidad_id=especialidad_id,
             franja=franja,
             now=now,
+            duracion_min=duration,
         )
 
     def book(
@@ -140,6 +146,7 @@ class SchedulingService:
         if not self._store.service_is_active(servicio_id):
             raise NotFound("Medical service not found")
         self._check_franja(servicio_id, slot_start)
+        # A service must fit its own window from start to end, not only at its start.
 
         late = self._store.late_cancellations_since(
             actor.user_id,
@@ -373,12 +380,19 @@ class SchedulingService:
         )
 
     def _check_franja(self, servicio_id: str, slot_start: datetime) -> None:
-        """Sample collection is booked in the morning window, consultations in the afternoon."""
+        """Sample collection is booked in the morning window, consultations in the afternoon.
+
+        The whole service must fit in that window: its first and its last grid step.
+        """
         franja = self._store.service_franja(servicio_id)
         if franja is None:
             return
         start = slot_start if slot_start.tzinfo is not None else slot_start.replace(tzinfo=UTC)
-        if franja_of_start(start.astimezone(BRANCH_TZ).time()) != franja:
+        duration = self._store.service_duration(servicio_id) or SLOT_MINUTES
+        last_step = start + timedelta(minutes=duration - SLOT_MINUTES)
+        if franja_of_start(start.astimezone(BRANCH_TZ).time()) != franja or (
+            franja_of_start(last_step.astimezone(BRANCH_TZ).time()) != franja
+        ):
             raise ValidationFailed("This service cannot be booked at this time of day")
 
     @staticmethod

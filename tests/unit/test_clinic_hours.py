@@ -33,7 +33,8 @@ def block(day: int, start: str, end: str) -> WorkBlock:
         ("11:30", "MANANA"),
         ("12:00", "TARDE"),
         ("16:30", "TARDE"),
-        ("17:00", None),
+        ("21:45", "TARDE"),
+        ("22:00", None),
     ],
 )
 def test_a_slot_start_belongs_to_the_morning_or_the_afternoon_window(start, franja) -> None:
@@ -51,17 +52,10 @@ def test_a_valid_work_day_is_accepted() -> None:
     [
         [block(0, "10:00", "09:00")],  # inverted
         [block(0, "07:30", "09:00")],  # opens before the clinic
-        [block(0, "16:00", "17:30")],  # closes after the clinic
+        [block(0, "21:00", "22:30")],  # closes after the clinic
         [block(0, "08:05", "09:00")],  # not on a 15-minute step
         [block(7, "08:00", "09:00")],  # no such weekday
         [block(0, "08:00", "10:00"), block(0, "09:30", "11:00")],  # overlap
-        [
-            block(0, "08:00", "09:00"),
-            block(0, "09:00", "10:00"),
-            block(0, "10:00", "11:00"),
-            block(0, "11:00", "12:00"),
-            block(0, "12:00", "13:00"),
-        ],  # more than four blocks
     ],
 )
 def test_an_invalid_work_day_is_refused(blocks) -> None:

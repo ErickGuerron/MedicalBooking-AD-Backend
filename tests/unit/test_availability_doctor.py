@@ -27,7 +27,15 @@ class NamedStore(FakeStore):
     named: bool = True
 
     def list_available(
-        self, start, end, medico_id, limit, especialidad_id=None, franja=None, now=None
+        self,
+        start,
+        end,
+        medico_id,
+        limit,
+        especialidad_id=None,
+        franja=None,
+        now=None,
+        duracion_min=None,
     ):
         self.calls.append({"medico_id": medico_id, "especialidad_id": especialidad_id})
         begin = NOW + timedelta(days=1)

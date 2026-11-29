@@ -61,7 +61,15 @@ class FakeStore:
         return self.late_cancellations
 
     def list_available(
-        self, start, end, medico_id, limit, especialidad_id=None, franja=None, now=None
+        self,
+        start,
+        end,
+        medico_id,
+        limit,
+        especialidad_id=None,
+        franja=None,
+        now=None,
+        duracion_min=None,
     ):
         return [
             AvailableSlot(horario_id=sid, medico_id="medico", inicio_utc=ini, fin_utc=ini)
@@ -79,6 +87,9 @@ class FakeStore:
 
     def service_franja(self, servicio_id):
         return self.franjas.get(servicio_id)
+
+    def service_duration(self, servicio_id):
+        return None
 
     def find_appointment_by_key(self, key):
         return next((a for a in self.appointments.values() if a.key == key), None)

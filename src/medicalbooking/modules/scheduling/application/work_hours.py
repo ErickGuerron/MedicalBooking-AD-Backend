@@ -151,6 +151,12 @@ class WorkHoursService:
         doctor, blocks = self._week_inputs(medico_id, semana)
         return self._slots(blocks, semana)
 
+    def is_week_confirmed(self, actor: AccessProfile, medico_id: str, semana: date) -> bool:
+        """Whether the administrator already generated the slots of that week. Writes nothing."""
+        _require(actor, PERM_GENERATE_SLOTS)
+        doctor = self._active_doctor(medico_id)
+        return self._store.week_confirmed(doctor.medico_id, semana)
+
     def generate_week(
         self,
         actor: AccessProfile,

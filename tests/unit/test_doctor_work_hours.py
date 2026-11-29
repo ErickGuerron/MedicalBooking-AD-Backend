@@ -199,38 +199,40 @@ def test_the_week_offers_one_hour_slots_in_each_window() -> None:
     utc_minutes = [
         item.inicio_utc.astimezone(UTC).hour * 60 + item.inicio_utc.minute for item in proposal
     ]
-    # Branch 08:00 and 09:00 (UTC 13:00, 14:00) are samples; 12:00 (UTC 17:00) a consultation.
-    assert utc_minutes == [13 * 60, 14 * 60, 17 * 60]
-    assert [item.franja for item in proposal] == ["MANANA", "MANANA", "TARDE"]
-    assert all(item.fin_utc - item.inicio_utc == timedelta(minutes=60) for item in proposal)
+    # 15-minute grid: 08:00-10:15 (samples, UTC 13:00-15:15) and 12:00-12:45 (UTC 17:00).
+    assert utc_minutes == [780 + 15 * i for i in range(10)] + [1020 + 15 * i for i in range(4)]
+    assert [item.franja for item in proposal] == ["MANANA"] * 10 + ["TARDE"] * 4
+    assert all(item.fin_utc - item.inicio_utc == timedelta(minutes=15) for item in proposal)
 
 
-def test_a_morning_block_from_nine_to_twelve_offers_three_sample_hours() -> None:
+def test_a_morning_block_from_nine_to_twelve_offers_every_grid_step() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
     store.blocks[medico.medico_id] = [_block(0, "09:00", "12:00")]
 
     proposal = _service(store).propose_week(_admin(), medico.medico_id, MONDAY)
 
-    assert [(item.inicio_utc.astimezone(UTC).hour, item.franja) for item in proposal] == [
-        (14, "MANANA"),
-        (15, "MANANA"),
-        (16, "MANANA"),
-    ]
+    # 09:00-11:45 branch time (UTC 14:00-16:45): twelve 15-minute steps, all in the morning window.
+    assert [
+        item.inicio_utc.astimezone(UTC).hour * 60 + item.inicio_utc.minute for item in proposal
+    ] == [840 + 15 * i for i in range(12)]
+    assert {item.franja for item in proposal} == {"MANANA"}
 
 
 def test_a_slot_that_already_started_is_not_proposed() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
     store.blocks[medico.medico_id] = [_block(0, "08:00", "10:00")]
-    # The clock says 08:20 branch time on Monday: the 08:00 slot has started.
+    # The clock says 08:20 branch time on Monday: the 08:00 and 08:15 steps have started.
     service = WorkHoursService(
         store=store, clock=lambda: datetime(2026, 11, 23, 13, 20, tzinfo=UTC)
     )
 
     proposal = service.propose_week(_admin(), medico.medico_id, MONDAY)
 
-    assert [item.inicio_utc.astimezone(UTC).hour for item in proposal] == [14]
+    assert [
+        item.inicio_utc.astimezone(UTC).hour * 60 + item.inicio_utc.minute for item in proposal
+    ] == [810, 825, 840, 855, 870, 885]
 
 
 def test_a_doctor_without_declared_hours_cannot_be_scheduled() -> None:
@@ -262,7 +264,7 @@ def test_the_current_week_can_still_be_planned() -> None:
 
     proposal = _service(store).propose_week(_admin(), medico.medico_id, MONDAY)
 
-    assert len(proposal) == 1
+    assert len(proposal) == 4
 
 
 def test_an_unknown_or_inactive_doctor_is_not_found() -> None:
@@ -285,8 +287,8 @@ def test_generation_creates_the_week_and_is_idempotent() -> None:
     first = service.generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY)
     second = service.generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY)
 
-    assert first == (3, 0)
-    assert second == (0, 3)
+    assert first == (12, 0)
+    assert second == (0, 12)
 
 
 def test_generation_needs_an_active_consultorio() -> None:
@@ -342,8 +344,8 @@ def test_the_planned_week_keeps_the_hours_it_was_planned_with() -> None:
     current = _service(store).propose_week(_admin(), medico.medico_id, MONDAY)
     following = _service(store).propose_week(_admin(), medico.medico_id, date(2026, 11, 30))
 
-    assert [item.inicio_utc.astimezone(UTC).hour for item in current] == [13]
-    assert [item.inicio_utc.astimezone(UTC).hour for item in following] == [19]
+    assert [item.inicio_utc.astimezone(UTC).hour for item in current] == [13] * 4
+    assert [item.inicio_utc.astimezone(UTC).hour for item in following] == [19] * 4
 
 
 # ---------- the administrator confirms a week by generating its slots ----------
@@ -376,7 +378,7 @@ def test_changing_a_confirmed_week_un_confirms_it_until_it_is_generated_again() 
     hours = service.set_my_work_hours(doctor, [_block(0, "14:00", "16:00")])
 
     assert hours.proximo_confirmado is False
-    assert service.generate_week(_admin(), medico.medico_id, CONSULTORIO, next_week) == (2, 0)
+    assert service.generate_week(_admin(), medico.medico_id, CONSULTORIO, next_week) == (8, 0)
     assert service.get_my_work_hours(doctor).proximo_confirmado is True
 
 
@@ -533,3 +535,16 @@ def test_an_empty_selection_creates_nothing_and_does_not_confirm_the_week() -> N
     with pytest.raises(ValidationFailed):
         _service(store).generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY, set())
     assert not store.confirmed
+
+
+def test_the_proposal_tells_whether_the_week_was_already_generated() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    store.blocks[medico.medico_id] = [_block(0, "08:00", "09:00")]
+    service = _service(store)
+
+    assert service.is_week_confirmed(_admin(), medico.medico_id, MONDAY) is False
+
+    service.generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY)
+
+    assert service.is_week_confirmed(_admin(), medico.medico_id, MONDAY) is True
