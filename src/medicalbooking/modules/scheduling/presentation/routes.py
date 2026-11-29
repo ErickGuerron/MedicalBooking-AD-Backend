@@ -635,7 +635,8 @@ def propose_slots() -> tuple[Response, int]:
         }
         for slot in proposal
     ]
-    return jsonify(items=items, total=len(items)), 200
+    confirmed = _work_hours().is_week_confirmed(g.actor, medico, _week_query())
+    return jsonify(items=items, total=len(items), semana_confirmada=confirmed), 200
 
 
 @scheduling_bp.post("/admin/horarios/generar")

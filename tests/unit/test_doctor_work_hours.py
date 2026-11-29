@@ -535,3 +535,16 @@ def test_an_empty_selection_creates_nothing_and_does_not_confirm_the_week() -> N
     with pytest.raises(ValidationFailed):
         _service(store).generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY, set())
     assert not store.confirmed
+
+
+def test_the_proposal_tells_whether_the_week_was_already_generated() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    store.blocks[medico.medico_id] = [_block(0, "08:00", "09:00")]
+    service = _service(store)
+
+    assert service.is_week_confirmed(_admin(), medico.medico_id, MONDAY) is False
+
+    service.generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY)
+
+    assert service.is_week_confirmed(_admin(), medico.medico_id, MONDAY) is True
