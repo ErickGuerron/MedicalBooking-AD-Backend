@@ -145,9 +145,7 @@ class SqlOutboxStore:
                             if outcome.next_attempt_at
                             else None,
                             "error": outcome.error_code,
-                            "entregado": _utc_naive(now)
-                            if outcome.status == "ENTREGADO"
-                            else None,
+                            "entregado": _utc_naive(now) if outcome.status == "ENTREGADO" else None,
                             "id": claim.delivery_id,
                             "lease": _utc_naive(claim.lease_until),
                         },

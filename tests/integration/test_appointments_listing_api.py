@@ -156,7 +156,10 @@ def test_patient_rows_carry_id_estado_utc_times_and_the_doctor(app, engine) -> N
     items = app.test_client().get(PATH, headers=_headers(app, patient)).get_json()["items"]
     item = next(entry for entry in items if entry["id"] == cita)
 
-    assert set(item) == {"id", "estado", "inicio", "fin", "medico"}
+    # The place is additive: the agenda always has a consultorio and its sede.
+    assert set(item) == {"id", "estado", "inicio", "fin", "medico", "consultorio"}
+    assert set(item["consultorio"]) == {"id", "nombre", "sede"}
+    assert set(item["consultorio"]["sede"]) == {"id", "nombre"}
     assert set(item["medico"]) <= {"id", "nombre", "registro_profesional", "telefono"}
     assert item["medico"]["registro_profesional"] == f"REG-{doctor}"
     assert "paciente" not in item
@@ -209,12 +212,14 @@ def test_estado_filter_returns_only_that_state(app, engine) -> None:
     assert all(item["estado"] == "CANCELADA" for item in response.get_json()["items"])
 
 
-def test_laboratory_user_gets_403(app, engine) -> None:
+def test_laboratory_user_lists_only_its_own_samples(app, engine) -> None:
     lab = _user(engine, "LABORATORISTA")
 
     response = app.test_client().get(PATH, headers=_headers(app, lab))
 
-    assert response.status_code == 403
+    # The laboratory has its own agenda of sample collections: a fresh one holds none.
+    assert response.status_code == 200
+    assert response.get_json()["items"] == []
 
 
 @pytest.mark.parametrize(

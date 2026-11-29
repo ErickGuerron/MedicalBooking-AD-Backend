@@ -43,7 +43,8 @@ from medicalbooking.shared.infrastructure.database import create_database_engine
 
 logger = logging.getLogger(__name__)
 
-# One run drains the backlog for at most this long, so a per-minute schedule never overlaps with itself.
+# One run drains the backlog for at most this long, so a per-minute schedule never overlaps
+# with itself.
 RUN_BUDGET = timedelta(seconds=50)
 
 

@@ -16,7 +16,12 @@ class _Queue:
 
     def __init__(self, count: int) -> None:
         self._pending = [
-            DueNotification(id=f"n{i}", tipo="CITA_RESERVADA", destinatario=f"p{i}@example.com", numero_intentos=0)
+            DueNotification(
+                id=f"n{i}",
+                tipo="CITA_RESERVADA",
+                destinatario=f"p{i}@example.com",
+                numero_intentos=0,
+            )
             for i in range(count)
         ]
         self._lock = threading.Lock()
@@ -81,11 +86,15 @@ def test_drain_stops_after_the_budget_is_spent_at_a_batch_boundary() -> None:
     ticks = iter([NOW, NOW, NOW + timedelta(seconds=60), NOW + timedelta(seconds=60)])
     queue = _Queue(count=100)
 
-    report = _dispatcher(queue, _Sender(), clock=lambda: next(ticks, NOW + timedelta(seconds=60))).drain(
+    def clock():
+        return next(ticks, NOW + timedelta(seconds=60))
+
+    report = _dispatcher(queue, _Sender(), clock=clock).drain(
         batch_size=10, budget=timedelta(seconds=30), workers=2
     )
 
-    # The first batch finishes; the budget is then past, so the remaining rows wait for the next run.
+    # The first batch finishes; the budget is then past, so the remaining rows wait for the
+    # next run.
     assert report.attempted == 10
     assert len(queue.sent) == 10
 
