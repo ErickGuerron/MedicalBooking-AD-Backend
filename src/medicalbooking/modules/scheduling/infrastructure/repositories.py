@@ -941,6 +941,11 @@ class SqlSchedulingStore:
             _PATIENT_SOURCE, patient_user_id, estado, limit, offset, with_medico=True
         )
 
+    def list_laboratory_appointments(self, user_id, estado, limit, offset):
+        return self._list_summaries(
+            _LABORATORY_SOURCE, user_id, estado, limit, offset, with_patient=True
+        )
+
     def list_agenda_appointments(self, doctor_user_id, estado, limit, offset):
         return self._list_summaries(
             _AGENDA_SOURCE, doctor_user_id, estado, limit, offset, with_patient=True
@@ -1635,6 +1640,13 @@ _AGENDA_SOURCE = (
     "JOIN agendas a ON a.id = h.agenda_id LEFT JOIN medicos m ON m.id = a.medico_id "
     "JOIN pacientes pa ON pa.id = c.paciente_id JOIN usuarios pu ON pu.id = pa.usuario_id "
     "WHERE m.usuario_id = :usuario "
+)
+# Laboratory agenda: the sample collections of the staff member in charge (no doctor owns them).
+_LABORATORY_SOURCE = (
+    "FROM citas c JOIN horarios_disponibles h ON h.id = c.horario_id "
+    "JOIN agendas a ON a.id = h.agenda_id "
+    "JOIN pacientes pa ON pa.id = c.paciente_id JOIN usuarios pu ON pu.id = pa.usuario_id "
+    "WHERE a.laboratorista_id = :usuario "
 )
 # Cancellation review: the doctor's identity and approval status only. No patient, no phone.
 _CANDIDATE_SELECT = (

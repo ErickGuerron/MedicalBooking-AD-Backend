@@ -66,6 +66,9 @@ class BookingResult:
     replayed: bool
 
 
+ROLE_LABORATORIST = "LABORATORISTA"
+
+
 class SchedulingService:
     def __init__(
         self,
@@ -305,7 +308,7 @@ class SchedulingService:
     ) -> None:
         """The laboratory staff member in charge records whether the patient came to a sample
         collection of their own day. Samples have no diagnosis: this is attendance only."""
-        if "LABORATORISTA" not in actor.roles:
+        if ROLE_LABORATORIST not in actor.roles:
             raise Forbidden("Access to this resource is not allowed")
         status = self._store.mark_sample_outcome(
             MarkSampleCommand(
@@ -361,6 +364,8 @@ class SchedulingService:
             query = self._store.list_patient_appointments
         elif self._store.has_doctor_profile(actor.user_id):
             query = self._store.list_agenda_appointments
+        elif ROLE_LABORATORIST in actor.roles:
+            query = self._store.list_laboratory_appointments
         else:
             raise Forbidden("Access to this resource is not allowed")
         validate_page(limit, offset)

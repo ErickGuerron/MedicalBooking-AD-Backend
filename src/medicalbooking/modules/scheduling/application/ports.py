@@ -394,6 +394,12 @@ class SchedulingStore(Protocol):
         """One page of the patient's own appointments, ordered by slot start then id."""
         ...
 
+    def list_laboratory_appointments(
+        self, user_id: str, estado: str | None, limit: int, offset: int
+    ) -> list[AppointmentSummary]:
+        """The sample collections of the laboratory staff member's own agenda."""
+        ...
+
     def list_agenda_appointments(
         self, doctor_user_id: str, estado: str | None, limit: int, offset: int
     ) -> list[AppointmentSummary]:
