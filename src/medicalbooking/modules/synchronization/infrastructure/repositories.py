@@ -63,10 +63,13 @@ _CLAIM = text(
 
 _LEASE = text("UPDATE entregas_eventos SET bloqueado_hasta = :hasta WHERE id = :id")
 
+# OUTPUT returns the row only when the lease is still ours, so the answer does not depend on the
+# driver's rowcount (pyodbc reports -1 for some statements).
 _COMPLETE = text(
     "UPDATE entregas_eventos SET estado = :estado, intentos = :intentos, "
     "proximo_intento = :proximo, bloqueado_hasta = NULL, ultimo_error = :error, "
     "entregado_en = :entregado "
+    "OUTPUT INSERTED.id "
     "WHERE id = :id AND bloqueado_hasta = :lease"
 )
 
@@ -120,23 +123,37 @@ class SqlOutboxStore:
         return retry_on_deadlock(work)
 
     def complete(self, claim: DeliveryClaim, outcome: DeliveryOutcome, now: datetime) -> bool:
-        def work() -> bool:
+        return self.complete_many([(claim, outcome)], now) == 1
+
+    def complete_many(
+        self, items: list[tuple[DeliveryClaim, DeliveryOutcome]], now: datetime
+    ) -> int:
+        """One transaction for the whole batch: one commit instead of one per delivery."""
+        if not items:
+            return 0
+
+        def work() -> int:
+            applied = 0
             with self._engine.begin() as conn:
-                result = conn.execute(
-                    _COMPLETE,
-                    {
-                        "estado": outcome.status,
-                        "intentos": outcome.attempts,
-                        "proximo": _utc_naive(outcome.next_attempt_at)
-                        if outcome.next_attempt_at
-                        else None,
-                        "error": outcome.error_code,
-                        "entregado": _utc_naive(now) if outcome.status == "ENTREGADO" else None,
-                        "id": claim.delivery_id,
-                        "lease": _utc_naive(claim.lease_until),
-                    },
-                )
-                return result.rowcount == 1
+                for claim, outcome in items:
+                    row = conn.execute(
+                        _COMPLETE,
+                        {
+                            "estado": outcome.status,
+                            "intentos": outcome.attempts,
+                            "proximo": _utc_naive(outcome.next_attempt_at)
+                            if outcome.next_attempt_at
+                            else None,
+                            "error": outcome.error_code,
+                            "entregado": _utc_naive(now)
+                            if outcome.status == "ENTREGADO"
+                            else None,
+                            "id": claim.delivery_id,
+                            "lease": _utc_naive(claim.lease_until),
+                        },
+                    ).first()
+                    applied += row is not None
+            return applied
 
         return retry_on_deadlock(work)
 
