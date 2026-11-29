@@ -73,7 +73,7 @@ class SqlNotificationStore:
             row = conn.execute(
                 text(
                     "SELECT TOP 1 c.motivo_cancelacion_codigo, c.motivo_cancelacion_texto, "
-                    "CASE WHEN hc.usuario_id = um.id THEN 1 ELSE 0 END AS por_medico, "
+                    "CASE WHEN hc.usuario_id = me.usuario_id THEN 1 ELSE 0 END AS por_medico, "
                     "c.reembolso_automatico AS reembolso_resultado, "
                     "(SELECT TOP 1 p.monto FROM pagos AS p JOIN facturas AS f ON "
                     "f.id = p.factura_id "
@@ -82,8 +82,8 @@ class SqlNotificationStore:
                     "FROM citas c "
                     "JOIN horarios_disponibles h ON h.id = c.horario_id "
                     "JOIN agendas a ON a.id = h.agenda_id "
-                    "JOIN medicos me ON me.id = a.medico_id "
-                    "JOIN usuarios um ON um.id = me.usuario_id "
+                    "LEFT JOIN medicos me ON me.id = a.medico_id "
+                    "JOIN usuarios um ON um.id = COALESCE(me.usuario_id, a.laboratorista_id) "
                     "OUTER APPLY (SELECT TOP 1 x.usuario_id FROM historial_estados_cita x "
                     "WHERE x.cita_id = c.id AND x.estado_nuevo = 'CANCELADA' "
                     "ORDER BY x.cambiado_en DESC) hc "
@@ -116,22 +116,25 @@ class SqlNotificationStore:
             return None
         return f"{row.nombre} {row.apellido}".strip()
 
-    def cita_reminder(self, cita_id: str) -> tuple[str, datetime] | None:
-        """The doctor's full name and the start (UTC) of an appointment, for the reminder."""
+    def cita_reminder(self, cita_id: str) -> tuple[str, datetime, str] | None:
+        """Who attends (name and role) and the start (UTC) of an appointment."""
         with self._engine.connect() as conn:
             row = conn.execute(
                 text(
-                    "SELECT um.nombre, um.apellido, h.inicio_utc FROM citas c "
+                    "SELECT um.nombre, um.apellido, h.inicio_utc, a.laboratorista_id "
+                    "FROM citas c "
                     "JOIN horarios_disponibles h ON h.id = c.horario_id "
                     "JOIN agendas a ON a.id = h.agenda_id "
-                    "JOIN medicos me ON me.id = a.medico_id "
-                    "JOIN usuarios um ON um.id = me.usuario_id WHERE c.id = :c"
+                    "LEFT JOIN medicos me ON me.id = a.medico_id "
+                    "JOIN usuarios um ON um.id = COALESCE(me.usuario_id, a.laboratorista_id) "
+                    "WHERE c.id = :c"
                 ),
                 {"c": cita_id},
             ).first()
         if row is None:
             return None
-        return f"{row.nombre} {row.apellido}".strip(), row.inicio_utc
+        role = "Laboratorista" if row.laboratorista_id else "Médico"
+        return f"{row.nombre} {row.apellido}".strip(), row.inicio_utc, role
 
     def paid_invoice(self, pago_id: str) -> tuple[str, str] | None:
         """The invoice number and its total with currency, for the payment confirmation."""

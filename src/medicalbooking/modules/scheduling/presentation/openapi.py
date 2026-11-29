@@ -11,7 +11,9 @@ from medicalbooking.modules.scheduling.domain.policies import APPOINTMENT_STATES
 from medicalbooking.modules.scheduling.presentation.routes import (
     BookAppointmentRequest,
     CancelAppointmentRequest,
+    GenerateLaboratorySlotsRequest,
     GenerateSlotsRequest,
+    SampleOutcomeRequest,
     WorkHoursRequest,
 )
 
@@ -32,6 +34,11 @@ def _json_response(description: str, schema_name: str) -> dict[str, Any]:
 
 def _problem(description: str) -> dict[str, Any]:
     return {"description": description, "content": _PROBLEM_CONTENT}
+
+
+def _body(schema_name: str) -> dict[str, Any]:
+    schema = {"$ref": f"#/components/schemas/{schema_name}"}
+    return {"required": True, "content": {"application/json": {"schema": schema}}}
 
 
 def _query(
@@ -66,10 +73,9 @@ def scheduling_fragment() -> dict[str, Any]:
                     "operationId": "setMyWorkHours",
                     "summary": "Declare the weekly hours the signed-in doctor works",
                     "description": (
-                        "Replaces the whole weekly schedule. Hours are inside the clinic's opening "
-                        "hours (08:00 to 17:00), start and end on a 15-minute step, do not overlap "
-                        "on the same day, and at most four blocks a day. An empty list "
-                        "removes them."
+                        "Replaces the whole weekly schedule from next week on. Hours are between "
+                        "08:00 and 22:00, start and end on a 15-minute step and do not overlap on "
+                        "the same day. No daily block limit. An empty list removes them."
                     ),
                     "security": _BEARER,
                     "requestBody": {
@@ -127,7 +133,7 @@ def scheduling_fragment() -> dict[str, Any]:
                 "get": {
                     "tags": ["Scheduling"],
                     "operationId": "proposeDoctorSlots",
-                    "summary": "Propose the one-hour slots of a week from a doctor's hours",
+                    "summary": "Propose a doctor's 15-minute consultation slots for a week",
                     "description": (
                         "Writes nothing. The week starts on a Monday, is not over yet, is at most "
                         "12 weeks ahead, and needs the doctor to have declared hours."
@@ -161,7 +167,7 @@ def scheduling_fragment() -> dict[str, Any]:
                 "post": {
                     "tags": ["Scheduling"],
                     "operationId": "generateDoctorSlots",
-                    "summary": "Create the one-hour slots of a week, in one consultorio",
+                    "summary": "Create the slots of a week, in one consultorio",
                     "description": (
                         "Idempotent: a slot the doctor already has at the same start is counted as "
                         "existing and is not created again."
@@ -184,6 +190,120 @@ def scheduling_fragment() -> dict[str, Any]:
                         "404": _problem("Doctor or consultorio not found"),
                         "409": _problem("The doctor has not declared work hours"),
                         "422": _problem("Invalid range or dates"),
+                    },
+                },
+            },
+            "/api/v1/me/horario-trabajo/semana-actual": {
+                "put": {
+                    "tags": ["Scheduling"],
+                    "operationId": "setMyCurrentWeekHours",
+                    "summary": "Change the hours of the week in progress",
+                    "description": (
+                        "Hours that start within two hours, or have passed, cannot change. Free "
+                        "slots of removed hours are deleted and the week must be generated again. "
+                        "Refusals carry the code FUERA_DEL_MARGEN or HORARIO_CON_CITAS."
+                    ),
+                    "security": _BEARER,
+                    "requestBody": _body("WorkHoursRequest"),
+                    "responses": {
+                        "200": _json_response("Saved work blocks", "WorkHoursList"),
+                        "401": _problem("Missing, malformed or inactive credentials"),
+                        "403": _problem("Caller is not a doctor with a profile"),
+                        "409": _problem("An hour being removed has an appointment"),
+                        "422": _problem("Invalid hours, or inside the two-hour margin"),
+                    },
+                },
+            },
+            "/api/v1/admin/laboratoristas": {
+                "get": {
+                    "tags": ["Scheduling"],
+                    "operationId": "listLaboratorists",
+                    "summary": "List the laboratory staff who can be in charge of a week",
+                    "security": _BEARER,
+                    "responses": {
+                        "200": _json_response("Laboratory staff", "LaboratoryStaffList"),
+                        "401": _problem("Missing, malformed or inactive credentials"),
+                        "403": _problem("Caller lacks horario.generar"),
+                    },
+                },
+            },
+            "/api/v1/admin/horarios/propuesta-laboratorio": {
+                "get": {
+                    "tags": ["Scheduling"],
+                    "operationId": "proposeLaboratorySlots",
+                    "summary": "Propose the sample slots of a week for one laboratory staff member",
+                    "description": (
+                        "Writes nothing. 15-minute slots, Monday to Saturday, 08:00 to 12:00, "
+                        "without those another staff member already holds."
+                    ),
+                    "security": _BEARER,
+                    "parameters": [
+                        _query(
+                            "laboratorista_id",
+                            "Laboratory staff member",
+                            required=True,
+                            schema={"type": "string", "format": "uuid"},
+                        ),
+                        _query(
+                            "semana",
+                            "Monday that starts the week, YYYY-MM-DD",
+                            required=True,
+                            schema={"type": "string", "format": "date"},
+                        ),
+                    ],
+                    "responses": {
+                        "200": _json_response("Proposed slots", "ProposedSlotList"),
+                        "401": _problem("Missing, malformed or inactive credentials"),
+                        "403": _problem("Caller lacks horario.generar"),
+                        "404": _problem("Laboratory staff member not found"),
+                        "422": _problem("Invalid range or dates"),
+                    },
+                },
+            },
+            "/api/v1/admin/horarios/generar-laboratorio": {
+                "post": {
+                    "tags": ["Scheduling"],
+                    "operationId": "generateLaboratorySlots",
+                    "summary": "Create the sample slots of a week for one laboratory staff member",
+                    "security": _BEARER,
+                    "requestBody": _body("GenerateLaboratorySlotsRequest"),
+                    "responses": {
+                        "201": _json_response(
+                            "Created and already existing slots", "GeneratedSlots"
+                        ),
+                        "401": _problem("Missing, malformed or inactive credentials"),
+                        "403": _problem("Caller lacks horario.generar"),
+                        "404": _problem("Staff member or consultorio not found"),
+                        "409": _problem("Another staff member took a slot (LABORATORIO_OCUPADO)"),
+                        "422": _problem("Invalid dates or selection"),
+                    },
+                },
+            },
+            "/api/v1/appointments/{appointment_id}/muestra": {
+                "post": {
+                    "tags": ["Scheduling"],
+                    "operationId": "markSampleOutcome",
+                    "summary": "Record whether the patient attended a sample collection",
+                    "description": (
+                        "Attendance only, no diagnosis. For the laboratory staff member in "
+                        "charge, on the day of the collection, once it has started."
+                    ),
+                    "security": _BEARER,
+                    "parameters": [
+                        {
+                            "name": "appointment_id",
+                            "in": "path",
+                            "required": True,
+                            "schema": {"type": "string", "format": "uuid"},
+                        }
+                    ],
+                    "requestBody": _body("SampleOutcomeRequest"),
+                    "responses": {
+                        "200": _json_response("COMPLETADA or NO_ASISTIO", "SampleOutcome"),
+                        "401": _problem("Missing, malformed or inactive credentials"),
+                        "403": _problem("Not the staff member in charge of this sample"),
+                        "409": _problem("Not confirmed, not started, or not today"),
+                        "422": _problem("Invalid body"),
                     },
                 },
             },
@@ -590,15 +710,52 @@ def scheduling_fragment() -> dict[str, Any]:
                 "BookAppointmentRequest": BookAppointmentRequest.model_json_schema(),
                 "WorkHoursRequest": WorkHoursRequest.model_json_schema(),
                 "GenerateSlotsRequest": GenerateSlotsRequest.model_json_schema(),
+                "GenerateLaboratorySlotsRequest": (
+                    GenerateLaboratorySlotsRequest.model_json_schema()
+                ),
+                "SampleOutcomeRequest": SampleOutcomeRequest.model_json_schema(),
+                "SampleOutcome": {
+                    "type": "object",
+                    "required": ["id", "estado"],
+                    "properties": {
+                        "id": {"type": "string", "format": "uuid"},
+                        "estado": {"type": "string", "enum": ["COMPLETADA", "NO_ASISTIO"]},
+                    },
+                },
+                "LaboratoryStaffList": {
+                    "type": "object",
+                    "required": ["items"],
+                    "properties": {
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["id", "nombre"],
+                                "properties": {
+                                    "id": {"type": "string", "format": "uuid"},
+                                    "nombre": {"type": "string"},
+                                },
+                            },
+                        }
+                    },
+                },
                 "WorkHoursList": {
                     "type": "object",
-                    "required": ["vigente_desde", "actual", "proximo"],
+                    "required": [
+                        "vigente_desde",
+                        "actual",
+                        "proximo",
+                        "proximo_confirmado",
+                        "corte_semana_actual",
+                    ],
                     "description": (
                         "actual: hours in force this week. proximo: hours from next week on, "
-                        "the ones the doctor edits. Changes never reach the week in progress."
+                        "the ones the doctor edits."
                     ),
                     "properties": {
                         "vigente_desde": {"type": "string", "format": "date"},
+                        "proximo_confirmado": {"type": "boolean"},
+                        "corte_semana_actual": {"type": "string", "format": "date-time"},
                         "actual": {
                             "type": "array",
                             "items": {"$ref": "#/components/schemas/WorkBlock"},
@@ -653,6 +810,8 @@ def scheduling_fragment() -> dict[str, Any]:
                             },
                         },
                         "total": {"type": "integer"},
+                        # Only the doctor proposal reports it.
+                        "semana_confirmada": {"type": "boolean"},
                     },
                 },
                 "GeneratedSlots": {

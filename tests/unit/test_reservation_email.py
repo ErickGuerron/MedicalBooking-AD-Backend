@@ -25,7 +25,7 @@ class _Store:
         return "Ana"
 
     def cita_reminder(self, cita_id: str):
-        return self._reminder
+        return (*self._reminder, "Médico") if self._reminder else None
 
     def paid_invoice(self, pago_id: str):
         return None
@@ -76,3 +76,16 @@ def test_a_reservation_for_a_missing_appointment_is_refused() -> None:
         content_for(_due("gone"), _Store(reminder=None), "https://a.ex")
 
     assert error.value.code == "APPOINTMENT_NOT_FOUND"
+
+
+def test_a_sample_appointment_names_the_laboratory_staff_member_not_a_doctor() -> None:
+    class _Sample(_Store):
+        def cita_reminder(self, cita_id: str):
+            return "Laura Paz", APPOINTMENT_START, "Laboratorista"
+
+    content = content_for(_due("22222222-2222-2222-2222-222222222222"), _Sample(), "https://a.ex")
+
+    assert "Laboratorista: Laura Paz" in content.text
+    assert content.html is not None
+    assert ">Laboratorista</div>" in content.html
+    assert ">Médico</div>" not in content.html

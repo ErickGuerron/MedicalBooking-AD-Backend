@@ -272,6 +272,22 @@ def open_consultation(appointment_id: uuid.UUID) -> tuple[Response, int]:
     return jsonify(body), 201 if created else 200
 
 
+class SampleOutcomeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    asistio: StrictBool
+
+
+@scheduling_bp.post("/appointments/<uuid:appointment_id>/muestra")
+@authenticated
+def mark_sample_outcome(appointment_id: uuid.UUID) -> tuple[Response, int]:
+    """The laboratory staff member in charge of the day records attended or not."""
+    body = _validate(SampleOutcomeRequest)
+    _service().mark_sample_outcome(g.actor, str(appointment_id), asistio=body.asistio)
+    estado = "COMPLETADA" if body.asistio else "NO_ASISTIO"
+    return jsonify(id=str(appointment_id), estado=estado), 200
+
+
 @scheduling_bp.post("/appointments/<uuid:appointment_id>/no-show")
 @authenticated
 def mark_no_show(appointment_id: uuid.UUID) -> tuple[Response, int]:
@@ -414,6 +430,16 @@ class GenerateSlotsRequest(BaseModel):
     # The Monday that starts the week to create.
     semana: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
     # Optional: the UTC starts of the proposed slots to create. Omitted means every proposed slot.
+    horarios: list[datetime] | None = None
+
+
+class GenerateLaboratorySlotsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The laboratory staff member in charge of the week.
+    laboratorista_id: uuid.UUID
+    consultorio_id: uuid.UUID
+    semana: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
     horarios: list[datetime] | None = None
 
 
@@ -649,6 +675,48 @@ def generate_slots() -> tuple[Response, int]:
     created, existing = _work_hours().generate_week(
         g.actor,
         str(body.medico_id),
+        str(body.consultorio_id),
+        _parse_day(body.semana),
+        selected,
+    )
+    return jsonify(creados=created, existentes=existing), 201
+
+
+@scheduling_bp.get("/admin/laboratoristas")
+@authenticated
+def list_laboratorists() -> tuple[Response, int]:
+    people = _work_hours().list_laboratorists(g.actor)
+    return jsonify(items=[{"id": uid, "nombre": name} for uid, name in people]), 200
+
+
+@scheduling_bp.get("/admin/horarios/propuesta-laboratorio")
+@authenticated
+def propose_laboratory_slots() -> tuple[Response, int]:
+    laboratorista = _optional_uuid("laboratorista_id")
+    if laboratorista is None:
+        raise ValidationFailed("'laboratorista_id' is required")
+    proposal = _work_hours().propose_laboratory_week(g.actor, str(laboratorista), _week_query())
+    items = [
+        {
+            "inicio_utc": slot.inicio_utc.isoformat(),
+            "fin_utc": slot.fin_utc.isoformat(),
+            "franja": slot.franja,
+        }
+        for slot in proposal
+    ]
+    return jsonify(items=items, total=len(items)), 200
+
+
+@scheduling_bp.post("/admin/horarios/generar-laboratorio")
+@authenticated
+def generate_laboratory_slots() -> tuple[Response, int]:
+    body = _validate(GenerateLaboratorySlotsRequest)
+    if body.horarios is not None and any(item.tzinfo is None for item in body.horarios):
+        raise ValidationFailed("'horarios' must include a time zone offset")
+    selected = None if body.horarios is None else set(body.horarios)
+    created, existing = _work_hours().generate_laboratory_week(
+        g.actor,
+        str(body.laboratorista_id),
         str(body.consultorio_id),
         _parse_day(body.semana),
         selected,

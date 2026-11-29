@@ -61,7 +61,8 @@ def read_directory(engine: Engine) -> DirectorySnapshot:
                 text(
                     "SELECT c.id AS cita_id, a.medico_id FROM citas AS c "
                     "JOIN horarios_disponibles AS h ON h.id = c.horario_id "
-                    "JOIN agendas AS a ON a.id = h.agenda_id"
+                    "JOIN agendas AS a ON a.id = h.agenda_id "
+                    "WHERE a.medico_id IS NOT NULL"
                 )
             ).all()
         )

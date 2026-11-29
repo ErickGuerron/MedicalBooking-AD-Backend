@@ -159,6 +159,24 @@ class MarkNoShowCommand:
     allowed_states: frozenset[str]
 
 
+@dataclass(frozen=True)
+class MarkSampleCommand:
+    """The laboratory staff member in charge of the day records one sample collection."""
+
+    actor_user_id: str
+    appointment_id: str
+    now: datetime
+    asistio: bool
+
+
+class SampleStatus(Enum):
+    MARKED = "marked"
+    NOT_FOUND_OR_FORBIDDEN = "not_found_or_forbidden"
+    STATE_NOT_ALLOWED = "state_not_allowed"
+    NOT_STARTED = "not_started"
+    NOT_TODAY = "not_today"
+
+
 class NoShowStatus(Enum):
     MARKED = "marked"
     NOT_FOUND_OR_FORBIDDEN = "not_found_or_forbidden"
@@ -315,6 +333,33 @@ class SchedulingStore(Protocol):
         """Create the slots that do not exist yet: (created, already there)."""
         ...
 
+    def insert_laboratory_slots(
+        self,
+        laboratorista_id: str,
+        consultorio_id: str,
+        desde: date,
+        hasta: date,
+        slots: list[tuple[datetime, datetime]],
+    ) -> tuple[int, int] | None:
+        """Like insert_generated_slots, for the laboratory staff member in charge of the week.
+
+        None, writing nothing, when another one already holds any of these starts."""
+        ...
+
+    def laboratory_starts_taken(
+        self, laboratorista_id: str, starts: list[datetime]
+    ) -> set[datetime]:
+        """Which of these UTC starts another laboratory staff member already holds."""
+        ...
+
+    def laboratorist_exists(self, usuario_id: str) -> bool:
+        """Whether the user holds the LABORATORISTA role."""
+        ...
+
+    def list_laboratorists(self) -> list[tuple[str, str]]:
+        """Active laboratory staff members as (usuario id, full name)."""
+        ...
+
     def service_franja(self, servicio_id: str) -> str | None: ...
 
     def service_duration(self, servicio_id: str) -> int | None: ...
@@ -357,6 +402,12 @@ class SchedulingStore(Protocol):
         """One page of the patient's own appointments, ordered by slot start then id."""
         ...
 
+    def list_laboratory_appointments(
+        self, user_id: str, estado: str | None, limit: int, offset: int
+    ) -> list[AppointmentSummary]:
+        """The sample collections of the laboratory staff member's own agenda."""
+        ...
+
     def list_agenda_appointments(
         self, doctor_user_id: str, estado: str | None, limit: int, offset: int
     ) -> list[AppointmentSummary]:
@@ -384,6 +435,10 @@ class SchedulingStore(Protocol):
 
     def mark_no_show(self, command: MarkNoShowCommand) -> NoShowStatus:
         """Set NO_ASISTIO on an appointment of the doctor's agenda, once its slot has started."""
+        ...
+
+    def mark_sample_outcome(self, command: MarkSampleCommand) -> SampleStatus:
+        """Attended (COMPLETADA) or not (NO_ASISTIO) for a sample of the laboratory's own day."""
         ...
 
     def close_consultation(self, command: CloseConsultationCommand) -> ConsultationOutcome:

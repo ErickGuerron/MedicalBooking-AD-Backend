@@ -31,14 +31,17 @@ from medicalbooking.modules.scheduling.application.ports import (
     ConsultorioOwned,
     DoctorProfile,
     MarkNoShowCommand,
+    MarkSampleCommand,
     NoShowStatus,
     OpenConsultationCommand,
     ReserveCommand,
     ReserveOutcome,
     ReserveStatus,
+    SampleStatus,
     SedeDetail,
 )
 from medicalbooking.modules.scheduling.domain.clinic_hours import (
+    BRANCH_TZ,
     FRANJAS,
     SLOT_MINUTES,
     WorkBlock,
@@ -115,7 +118,8 @@ def emit_cita_snapshot(conn: Connection, cita_id: str, moment: datetime) -> None
         text(
             "SELECT c.id, c.paciente_id, c.servicio_id, c.estado, c.reservada_en, "
             "c.confirmada_en, c.cancelada_en, c.motivo_cancelacion_codigo, "
-            "c.motivo_cancelacion_texto, h.inicio_utc, h.fin_utc, a.medico_id "
+            "c.motivo_cancelacion_texto, h.inicio_utc, h.fin_utc, "
+            "COALESCE(a.medico_id, a.laboratorista_id) AS medico_id "
             "FROM citas AS c JOIN horarios_disponibles AS h ON h.id = c.horario_id "
             "JOIN agendas AS a ON a.id = h.agenda_id "
             "WHERE c.id = :c"
@@ -242,7 +246,7 @@ _LOCK_AGENDA_APPOINTMENT = text(
     "SELECT c.id, c.estado, c.paciente_id, h.agenda_id, a.medico_id "
     "FROM citas AS c WITH (UPDLOCK, ROWLOCK) "
     "JOIN horarios_disponibles h ON h.id = c.horario_id "
-    "JOIN agendas a ON a.id = h.agenda_id JOIN medicos m ON m.id = a.medico_id "
+    "JOIN agendas a ON a.id = h.agenda_id LEFT JOIN medicos m ON m.id = a.medico_id "
     "WHERE c.id = :cita AND m.usuario_id = :usuario"
 )
 
@@ -573,7 +577,8 @@ class SqlSchedulingStore:
                     "SELECT DISTINCT h.inicio_utc FROM horarios_disponibles h "
                     "JOIN agendas a ON a.id = h.agenda_id "
                     "JOIN citas c ON c.horario_id = h.id "
-                    "WHERE a.medico_id = :m AND h.inicio_utc >= :desde"
+                    "WHERE COALESCE(a.medico_id, a.laboratorista_id) = :m AND h.inicio_utc >= "
+                    ":desde"
                 ),
                 {"m": medico_id, "desde": _utc_naive(since)},
             ).all()
@@ -586,7 +591,10 @@ class SqlSchedulingStore:
                     text(
                         "DELETE h FROM horarios_disponibles h "
                         "JOIN agendas a ON a.id = h.agenda_id "
-                        "WHERE a.medico_id = :m AND h.inicio_utc = :s "
+                        "WHERE COALESCE(a.medico_id, a.laboratorista_id) = :m "
+                        "AND h.inicio_utc = :s "
+                        ""
+                        ""
                         "AND NOT EXISTS (SELECT 1 FROM citas c WHERE c.horario_id = h.id)"
                     ),
                     {"m": medico_id, "s": _utc_naive(start)},
@@ -669,21 +677,87 @@ class SqlSchedulingStore:
         hasta: date,
         slots: list[tuple[datetime, datetime]],
     ) -> tuple[int, int]:
+        return self._insert_slots("medico_id", medico_id, consultorio_id, desde, hasta, slots)
+
+    def insert_laboratory_slots(
+        self,
+        laboratorista_id: str,
+        consultorio_id: str,
+        desde: date,
+        hasta: date,
+        slots: list[tuple[datetime, datetime]],
+    ) -> tuple[int, int] | None:
+        return self._insert_slots(
+            "laboratorista_id", laboratorista_id, consultorio_id, desde, hasta, slots
+        )
+
+    def laboratory_starts_taken(
+        self, laboratorista_id: str, starts: list[datetime]
+    ) -> set[datetime]:
+        with self._engine.connect() as conn:
+            return _taken_by_another_laboratorist(conn, laboratorista_id, starts)
+
+    def list_laboratorists(self) -> list[tuple[str, str]]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT u.id, u.nombre, u.apellido FROM usuarios u "
+                    "JOIN usuarios_roles ur ON ur.usuario_id = u.id "
+                    "JOIN roles r ON r.id = ur.rol_id "
+                    "WHERE r.nombre = 'LABORATORISTA' AND u.estado = 'ACTIVO' "
+                    "ORDER BY u.nombre, u.apellido"
+                )
+            ).all()
+        return [(_canonical(row.id), f"{row.nombre} {row.apellido}".strip()) for row in rows]
+
+    def laboratorist_exists(self, usuario_id: str) -> bool:
+        with self._engine.connect() as conn:
+            found = conn.execute(
+                text(
+                    "SELECT 1 FROM usuarios_roles ur JOIN roles r ON r.id = ur.rol_id "
+                    "WHERE ur.usuario_id = :u AND r.nombre = 'LABORATORISTA'"
+                ),
+                {"u": usuario_id},
+            ).first()
+        return found is not None
+
+    def _insert_slots(
+        self,
+        owner_column: str,
+        owner_id: str,
+        consultorio_id: str,
+        desde: date,
+        hasta: date,
+        slots: list[tuple[datetime, datetime]],
+    ) -> tuple[int, int] | None:
+        # owner_column is one of two names written in this module, never user input.
+        owner = "COALESCE({c}.medico_id, {c}.laboratorista_id)"
         with self._engine.begin() as conn:
+            if owner_column == "laboratorista_id":
+                # One laboratory generation at a time, so two cannot both see a slot as free.
+                conn.execute(
+                    text(
+                        "EXEC sp_getapplock @Resource = 'horarios_laboratorio', "
+                        "@LockMode = 'Exclusive', @LockOwner = 'Transaction'"
+                    )
+                )
+                starts = [start for start, _ in slots]
+                if _taken_by_another_laboratorist(conn, owner_id, starts):
+                    return None
             if slots:
                 # Free slots longer than the grid step are replaced by the grid. Slots that have an
                 # appointment record are kept as they are.
                 conn.execute(
-                    text(
-                        "DELETE x FROM horarios_disponibles x "
+                    text(  # noqa: S608
+                        "DELETE x FROM horarios_disponibles x "  # noqa: S608
                         "JOIN agendas a ON a.id = x.agenda_id "
-                        "WHERE a.medico_id = :m AND x.estado = 'DISPONIBLE' "
+                        f"WHERE {owner.format(c='a')} = :m AND x.estado = 'DISPONIBLE' "  # noqa: S608
                         "AND x.inicio_utc >= :lo AND x.fin_utc <= :hi "
                         "AND DATEDIFF(minute, x.inicio_utc, x.fin_utc) > :paso "
                         "AND NOT EXISTS (SELECT 1 FROM citas c WHERE c.horario_id = x.id)"
                     ),
                     {
-                        "m": medico_id,
+                        "m": owner_id,
                         "lo": _utc_naive(min(start for start, _ in slots)),
                         "hi": _utc_naive(max(end for _, end in slots)),
                         "paso": SLOT_MINUTES,
@@ -691,39 +765,38 @@ class SqlSchedulingStore:
                 )
             agenda = conn.execute(
                 text(
-                    "SELECT TOP 1 id FROM agendas WHERE medico_id = :m AND consultorio_id = :c "
-                    "AND activa = 1 AND fecha_inicio <= :d "
+                    f"SELECT TOP 1 id FROM agendas WHERE {owner_column} = :m "  # noqa: S608
+                    "AND consultorio_id = :c AND activa = 1 AND fecha_inicio <= :d "
                     "AND (fecha_fin IS NULL OR fecha_fin >= :h)"
                 ),
-                {"m": medico_id, "c": consultorio_id, "d": desde, "h": hasta},
+                {"m": owner_id, "c": consultorio_id, "d": desde, "h": hasta},
             ).first()
             agenda_id = str(agenda.id) if agenda else str(uuid.uuid4())
             if agenda is None:
                 conn.execute(
                     text(
-                        "INSERT INTO agendas "
-                        "(id, medico_id, consultorio_id, fecha_inicio, fecha_fin, activa) "
-                        "VALUES (:id, :m, :c, :d, :h, 1)"
+                        f"INSERT INTO agendas (id, {owner_column}, consultorio_id, "  # noqa: S608
+                        "fecha_inicio, fecha_fin, activa) VALUES (:id, :m, :c, :d, :h, 1)"
                     ),
-                    {"id": agenda_id, "m": medico_id, "c": consultorio_id, "d": desde, "h": hasta},
+                    {"id": agenda_id, "m": owner_id, "c": consultorio_id, "d": desde, "h": hasta},
                 )
             created = 0
             for start, end in slots:
-                # A doctor never has two slots at the same start, in any agenda.
+                # An owner never has two slots at the same start, in any agenda.
                 created += conn.execute(
-                    text(
-                        "INSERT INTO horarios_disponibles (id, agenda_id, inicio_utc, fin_utc) "
+                    text(  # noqa: S608
+                        "INSERT INTO horarios_disponibles (id, agenda_id, inicio_utc, fin_utc) "  # noqa: S608
                         "SELECT :id, :a, :s, :e WHERE NOT EXISTS ("
                         "SELECT 1 FROM horarios_disponibles h "
                         "JOIN agendas ag ON ag.id = h.agenda_id "
-                        "WHERE ag.medico_id = :m AND h.inicio_utc = :s)"
+                        f"WHERE {owner.format(c='ag')} = :m AND h.inicio_utc = :s)"  # noqa: S608
                     ),
                     {
                         "id": str(uuid.uuid4()),
                         "a": agenda_id,
                         "s": _utc_naive(start),
                         "e": _utc_naive(end),
-                        "m": medico_id,
+                        "m": owner_id,
                     },
                 ).rowcount
         return created, len(slots) - created
@@ -766,16 +839,17 @@ class SqlSchedulingStore:
                 "AND c.expiracion_reserva <= :ahora)))"
             )
         sql = (
-            "SELECT TOP (:limite) h.id, m.id AS medico_id, h.inicio_utc, h.fin_utc, "
+            "SELECT TOP (:limite) h.id, COALESCE(m.id, a.laboratorista_id) AS medico_id, "
+            "h.inicio_utc, h.fin_utc, "
             "u.nombre, u.apellido "
             "FROM horarios_disponibles h "
             "JOIN agendas a ON a.id = h.agenda_id "
-            "JOIN medicos m ON m.id = a.medico_id "
-            "JOIN usuarios u ON u.id = m.usuario_id "
+            "LEFT JOIN medicos m ON m.id = a.medico_id "
+            "JOIN usuarios u ON u.id = COALESCE(m.usuario_id, a.laboratorista_id) "
             "WHERE "
         )
         sql += free
-        sql += " AND a.activa = 1 AND m.activo = 1 "
+        sql += " AND a.activa = 1 AND (m.activo = 1 OR m.id IS NULL) "
         sql += "AND h.inicio_utc >= :inicio AND h.inicio_utc < :fin "
         params: dict[str, object] = {
             "limite": limit,
@@ -804,12 +878,15 @@ class SqlSchedulingStore:
             sql += (
                 "AND NOT EXISTS (SELECT 1 FROM horarios_disponibles x "
                 "JOIN agendas ax ON ax.id = x.agenda_id "
-                "WHERE ax.medico_id = m.id AND x.id <> h.id AND x.estado <> 'DISPONIBLE' "
+                "WHERE COALESCE(ax.medico_id, ax.laboratorista_id) = COALESCE(a.medico_id, "
+                "a.laboratorista_id) "
+                "AND x.id <> h.id AND x.estado <> 'DISPONIBLE' "
                 "AND x.inicio_utc < DATEADD(minute, :dur, h.inicio_utc) "
                 "AND x.fin_utc > h.inicio_utc) "
                 "AND EXISTS (SELECT 1 FROM horarios_disponibles y "
                 "JOIN agendas ay ON ay.id = y.agenda_id "
-                "WHERE ay.medico_id = m.id "
+                "WHERE COALESCE(ay.medico_id, ay.laboratorista_id) = COALESCE(a.medico_id, "
+                "a.laboratorista_id) "
                 "AND y.inicio_utc <= DATEADD(minute, :ultimo, h.inicio_utc) "
                 "AND y.fin_utc >= DATEADD(minute, :dur, h.inicio_utc)) "
             )
@@ -879,6 +956,11 @@ class SqlSchedulingStore:
     def list_patient_appointments(self, patient_user_id, estado, limit, offset):
         return self._list_summaries(
             _PATIENT_SOURCE, patient_user_id, estado, limit, offset, with_medico=True
+        )
+
+    def list_laboratory_appointments(self, user_id, estado, limit, offset):
+        return self._list_summaries(
+            _LABORATORY_SOURCE, user_id, estado, limit, offset, with_patient=True
         )
 
     def list_agenda_appointments(self, doctor_user_id, estado, limit, offset):
@@ -1081,6 +1163,52 @@ class SqlSchedulingStore:
                 },
             )
         return NoShowStatus.MARKED
+
+    def mark_sample_outcome(self, command: MarkSampleCommand) -> SampleStatus:
+        with self._engine.begin() as conn:
+            cita = conn.execute(
+                text(
+                    "SELECT c.id, c.estado, c.paciente_id, h.inicio_utc FROM citas c "
+                    "WITH (UPDLOCK, ROWLOCK) JOIN horarios_disponibles h ON h.id = c.horario_id "
+                    "JOIN agendas a ON a.id = h.agenda_id "
+                    "WHERE c.id = :c AND a.laboratorista_id = :u"
+                ),
+                {"c": command.appointment_id, "u": command.actor_user_id},
+            ).first()
+            if cita is None:
+                return SampleStatus.NOT_FOUND_OR_FORBIDDEN
+            if cita.estado != "CONFIRMADA":
+                return SampleStatus.STATE_NOT_ALLOWED
+            ahora = _utc_naive(command.now)
+            if ahora < cita.inicio_utc:
+                return SampleStatus.NOT_STARTED
+            slot_day = cita.inicio_utc.replace(tzinfo=UTC).astimezone(BRANCH_TZ).date()
+            if slot_day != command.now.astimezone(BRANCH_TZ).date():
+                return SampleStatus.NOT_TODAY
+            nuevo = "COMPLETADA" if command.asistio else "NO_ASISTIO"
+            conn.execute(
+                text("UPDATE citas SET estado = :n WHERE id = :c AND estado = 'CONFIRMADA'"),
+                {"n": nuevo, "c": str(cita.id)},
+            )
+            _history(conn, str(cita.id), command.actor_user_id, cita.estado, nuevo, ahora)
+            conn.execute(
+                text(
+                    "INSERT INTO auditoria_accesos (id, usuario_id, paciente_id, entidad, "
+                    "entidad_id, accion, fecha_evento, resultado) "
+                    "VALUES (:id, :u, :p, 'cita', :e, :accion, :ahora, 'OK')"
+                ),
+                {
+                    "id": str(uuid.uuid4()),
+                    "u": command.actor_user_id,
+                    "p": str(cita.paciente_id),
+                    "e": str(cita.id),
+                    "accion": "marcar_muestra_asistio"
+                    if command.asistio
+                    else "marcar_muestra_no_asistio",
+                    "ahora": ahora,
+                },
+            )
+        return SampleStatus.MARKED
 
     def close_consultation(self, command: CloseConsultationCommand) -> ConsultationOutcome:
         return retry_on_deadlock(lambda: self._close_consultation_once(command))
@@ -1391,12 +1519,31 @@ def _expire_one(conn, row, moment: datetime) -> None:
     emit_cita_snapshot(conn, appointment_id, moment)
 
 
+def _taken_by_another_laboratorist(
+    conn, laboratorista_id: str, starts: list[datetime]
+) -> set[datetime]:
+    if not starts:
+        return set()
+    wanted = {_utc_naive(start): start for start in starts}
+    rows = conn.execute(
+        text(
+            "SELECT h.inicio_utc FROM horarios_disponibles h "
+            "JOIN agendas a ON a.id = h.agenda_id "
+            "WHERE a.laboratorista_id IS NOT NULL AND a.laboratorista_id <> :u "
+            "AND h.inicio_utc BETWEEN :desde AND :hasta"
+        ),
+        {"u": laboratorista_id, "desde": min(wanted), "hasta": max(wanted)},
+    ).all()
+    return {wanted[row.inicio_utc] for row in rows if row.inicio_utc in wanted}
+
+
 def _claim_slots(conn, horario_id: str, servicio_id: str, now: datetime) -> bool:
     """Reserve every free slot the service takes, from this one on. All or nothing: a False answer
     means the caller's transaction must roll back, so nothing stays claimed."""
     start = conn.execute(
         text(
-            "SELECT h.inicio_utc, a.medico_id FROM horarios_disponibles h "
+            "SELECT h.inicio_utc, COALESCE(a.medico_id, a.laboratorista_id) AS medico_id "
+            "FROM horarios_disponibles h "
             "JOIN agendas a ON a.id = h.agenda_id WHERE h.id = :h"
         ),
         {"h": horario_id},
@@ -1432,7 +1579,8 @@ def _slots_overlapping(conn, medico_id, begins: datetime, ends: datetime) -> lis
         text(
             "SELECT x.id, x.estado, x.inicio_utc, x.fin_utc FROM horarios_disponibles x "
             "WITH (UPDLOCK, ROWLOCK) JOIN agendas a ON a.id = x.agenda_id "
-            "WHERE a.medico_id = :m AND x.inicio_utc < :fin AND x.fin_utc > :ini "
+            "WHERE COALESCE(a.medico_id, a.laboratorista_id) = :m AND x.inicio_utc < :fin "
+            "AND x.fin_utc > :ini "
             "ORDER BY x.inicio_utc"
         ),
         {"m": medico_id, "ini": begins, "fin": ends},
@@ -1453,7 +1601,8 @@ def _free_appointment_slots(conn, appointment_id: str) -> None:
     """Free every slot the appointment holds: from its start, for the length of its service."""
     booked = conn.execute(
         text(
-            "SELECT h.inicio_utc, a.medico_id, s.duracion_min FROM citas c "
+            "SELECT h.inicio_utc, COALESCE(a.medico_id, a.laboratorista_id) AS medico_id, "
+            "s.duracion_min FROM citas c "
             "JOIN horarios_disponibles h ON h.id = c.horario_id "
             "JOIN agendas a ON a.id = h.agenda_id "
             "JOIN servicios_medicos s ON s.id = c.servicio_id WHERE c.id = :c"
@@ -1466,7 +1615,7 @@ def _free_appointment_slots(conn, appointment_id: str) -> None:
         text(
             "UPDATE x SET estado = 'DISPONIBLE' FROM horarios_disponibles x "
             "JOIN agendas a ON a.id = x.agenda_id "
-            "WHERE a.medico_id = :m AND x.estado = 'RESERVADO' "
+            "WHERE COALESCE(a.medico_id, a.laboratorista_id) = :m AND x.estado = 'RESERVADO' "
             "AND x.inicio_utc < :fin AND x.fin_utc > :ini"
         ),
         {
@@ -1502,7 +1651,8 @@ _AGENDA_SUMMARY_SELECT = (
 )
 # Patient listing: the doctor of each row, for contact. Ownership: citas.paciente_id -> pacientes.
 _PATIENT_SUMMARY_SELECT = (
-    "SELECT c.id, c.estado, h.inicio_utc, h.fin_utc, m.id AS medico_id, "
+    "SELECT c.id, c.estado, h.inicio_utc, h.fin_utc, COALESCE(m.id, "
+    "a.laboratorista_id) AS medico_id, "
     "mu.nombre AS medico_nombre, mu.apellido AS medico_apellido, "
     "m.registro_profesional AS medico_registro, mu.telefono AS medico_telefono, "
     "(SELECT TOP (1) p2.id FROM pagos AS p2 JOIN facturas AS f2 ON f2.id = p2.factura_id "
@@ -1515,28 +1665,36 @@ _PATIENT_SUMMARY_SELECT = (
 _PATIENT_SOURCE = (
     "FROM citas c JOIN pacientes p ON p.id = c.paciente_id "
     "JOIN horarios_disponibles h ON h.id = c.horario_id "
-    "JOIN agendas a ON a.id = h.agenda_id JOIN medicos m ON m.id = a.medico_id "
-    "JOIN usuarios mu ON mu.id = m.usuario_id "
+    "JOIN agendas a ON a.id = h.agenda_id LEFT JOIN medicos m ON m.id = a.medico_id "
+    "JOIN usuarios mu ON mu.id = COALESCE(m.usuario_id, a.laboratorista_id) "
     "WHERE p.usuario_id = :usuario "
 )
 # Agenda ownership: slot -> agenda -> medico -> usuario.
 _AGENDA_SOURCE = (
     "FROM citas c JOIN horarios_disponibles h ON h.id = c.horario_id "
-    "JOIN agendas a ON a.id = h.agenda_id JOIN medicos m ON m.id = a.medico_id "
+    "JOIN agendas a ON a.id = h.agenda_id LEFT JOIN medicos m ON m.id = a.medico_id "
     "JOIN pacientes pa ON pa.id = c.paciente_id JOIN usuarios pu ON pu.id = pa.usuario_id "
     "WHERE m.usuario_id = :usuario "
 )
+# Laboratory agenda: the sample collections of the staff member in charge (no doctor owns them).
+_LABORATORY_SOURCE = (
+    "FROM citas c JOIN horarios_disponibles h ON h.id = c.horario_id "
+    "JOIN agendas a ON a.id = h.agenda_id "
+    "JOIN pacientes pa ON pa.id = c.paciente_id JOIN usuarios pu ON pu.id = pa.usuario_id "
+    "WHERE a.laboratorista_id = :usuario "
+)
 # Cancellation review: the doctor's identity and approval status only. No patient, no phone.
 _CANDIDATE_SELECT = (
-    "SELECT c.id, c.estado, h.inicio_utc, h.fin_utc, m.id AS medico_id, "
+    "SELECT c.id, c.estado, h.inicio_utc, h.fin_utc, COALESCE(m.id, "
+    "a.laboratorista_id) AS medico_id, "
     "mu.nombre AS medico_nombre, mu.apellido AS medico_apellido, "
     "m.registro_profesional AS medico_registro, "
     "CASE WHEN acm.id IS NOT NULL THEN 1 ELSE 0 END AS tiene_aprobacion "
 )
 _CANDIDATE_SOURCE = (
     "FROM citas c JOIN horarios_disponibles h ON h.id = c.horario_id "
-    "JOIN agendas a ON a.id = h.agenda_id JOIN medicos m ON m.id = a.medico_id "
-    "JOIN usuarios mu ON mu.id = m.usuario_id "
+    "JOIN agendas a ON a.id = h.agenda_id LEFT JOIN medicos m ON m.id = a.medico_id "
+    "JOIN usuarios mu ON mu.id = COALESCE(m.usuario_id, a.laboratorista_id) "
     "LEFT JOIN aprobaciones_cancelacion_medico acm ON acm.cita_id = c.id "
     "WHERE 1=1 "
 )
@@ -1548,15 +1706,15 @@ _APPOINTMENT_SELECT = (
 # Doctor ownership of an appointment: citas -> horarios_disponibles -> agendas -> medicos.
 _AGENDA_OWNER = text(
     "SELECT 1 FROM citas c JOIN horarios_disponibles h ON h.id = c.horario_id "
-    "JOIN agendas a ON a.id = h.agenda_id JOIN medicos m ON m.id = a.medico_id "
+    "JOIN agendas a ON a.id = h.agenda_id LEFT JOIN medicos m ON m.id = a.medico_id "
     "WHERE c.id = :cita AND m.usuario_id = :usuario"
 )
 
 
 _DOCTOR_SLOT = text(
-    "SELECT m.id AS medico_id, h.inicio_utc FROM citas c "
+    "SELECT COALESCE(m.id, a.laboratorista_id) AS medico_id, h.inicio_utc FROM citas c "
     "JOIN horarios_disponibles h ON h.id = c.horario_id "
-    "JOIN agendas a ON a.id = h.agenda_id JOIN medicos m ON m.id = a.medico_id "
+    "JOIN agendas a ON a.id = h.agenda_id LEFT JOIN medicos m ON m.id = a.medico_id "
     "WHERE c.id = :cita"
 )
 # Serializes doctor cancellations of one doctor, so two concurrent requests cannot both pass
@@ -1565,7 +1723,7 @@ _LOCK_MEDICO = text("SELECT id FROM medicos WITH (UPDLOCK, ROWLOCK) WHERE id = :
 _DOCTOR_CANCELS_IN_MONTH = text(
     "SELECT COUNT(*) FROM citas c JOIN horarios_disponibles h ON h.id = c.horario_id "
     "JOIN agendas a ON a.id = h.agenda_id "
-    "WHERE a.medico_id = :medico AND c.estado = 'CANCELADA' "
+    "WHERE COALESCE(a.medico_id, a.laboratorista_id) = :medico AND c.estado = 'CANCELADA' "
     "AND c.motivo_cancelacion_codigo IN ('IMPREVISTO_MEDICO', 'OTRO_MEDICO') "
     "AND c.cancelada_en >= :desde AND c.cancelada_en < :hasta"
 )

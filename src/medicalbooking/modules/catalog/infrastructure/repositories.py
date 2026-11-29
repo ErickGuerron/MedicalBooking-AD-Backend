@@ -135,7 +135,7 @@ class SqlCatalogStore:
                 "FROM horarios_disponibles h JOIN agendas a ON a.id = h.agenda_id "
                 "JOIN consultorios c ON c.id = a.consultorio_id "
                 "JOIN sedes s ON s.id = c.sede_id "
-                "WHERE a.activa = 1 AND h.estado <> 'BLOQUEADO' "
+                "WHERE a.activa = 1 AND a.medico_id IS NOT NULL AND h.estado <> 'BLOQUEADO' "
                 "AND h.inicio_utc >= :desde AND h.inicio_utc < :hasta"
             ),
             {"desde": now, "hasta": now + SCHEDULE_HORIZON},

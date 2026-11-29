@@ -36,7 +36,7 @@ class FakeStore:
         return self._name
 
     def cita_reminder(self, cita_id: str):
-        return self._cita
+        return (*self._cita, "Médico") if self._cita else None
 
 
 def _due(tipo: str, aggregate: str | None = None) -> DueNotification:

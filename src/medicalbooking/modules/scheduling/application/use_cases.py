@@ -19,10 +19,12 @@ from medicalbooking.modules.scheduling.application.ports import (
     Consultation,
     ConsultationStatus,
     MarkNoShowCommand,
+    MarkSampleCommand,
     NoShowStatus,
     OpenConsultationCommand,
     ReserveCommand,
     ReserveStatus,
+    SampleStatus,
     SchedulingStore,
 )
 from medicalbooking.modules.scheduling.domain.clinic_hours import (
@@ -62,6 +64,9 @@ EXPIRY_BATCH_SIZE = 100
 class BookingResult:
     appointment: Appointment
     replayed: bool
+
+
+ROLE_LABORATORIST = "LABORATORISTA"
 
 
 class SchedulingService:
@@ -298,6 +303,30 @@ class SchedulingService:
         if status is NoShowStatus.NOT_STARTED:
             raise Conflict("The appointment has not started yet")
 
+    def mark_sample_outcome(
+        self, actor: AccessProfile, appointment_id: str, *, asistio: bool
+    ) -> None:
+        """The laboratory staff member in charge records whether the patient came to a sample
+        collection of their own day. Samples have no diagnosis: this is attendance only."""
+        if ROLE_LABORATORIST not in actor.roles:
+            raise Forbidden("Access to this resource is not allowed")
+        status = self._store.mark_sample_outcome(
+            MarkSampleCommand(
+                actor_user_id=actor.user_id,
+                appointment_id=str(appointment_id),
+                now=self._clock(),
+                asistio=asistio,
+            )
+        )
+        if status is SampleStatus.NOT_FOUND_OR_FORBIDDEN:
+            raise Forbidden("Access to this resource is not allowed")
+        if status is SampleStatus.STATE_NOT_ALLOWED:
+            raise Conflict("The sample appointment is not confirmed")
+        if status is SampleStatus.NOT_STARTED:
+            raise Conflict("The sample appointment has not started yet")
+        if status is SampleStatus.NOT_TODAY:
+            raise Conflict("Samples are marked on the day they are collected")
+
     def approve_doctor_cancellation(
         self, actor: AccessProfile, appointment_id: str, *, motivo: str | None
     ) -> None:
@@ -335,6 +364,8 @@ class SchedulingService:
             query = self._store.list_patient_appointments
         elif self._store.has_doctor_profile(actor.user_id):
             query = self._store.list_agenda_appointments
+        elif ROLE_LABORATORIST in actor.roles:
+            query = self._store.list_laboratory_appointments
         else:
             raise Forbidden("Access to this resource is not allowed")
         validate_page(limit, offset)

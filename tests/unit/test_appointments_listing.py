@@ -97,6 +97,10 @@ class ListingStore(FakeStore):
         ]
         return self._page(rows, estado, limit, offset)
 
+    def list_laboratory_appointments(self, user_id, estado, limit, offset):
+        self.list_calls.append(("laboratory", user_id, estado, limit, offset))
+        return []
+
     def list_agenda_appointments(self, doctor_user_id, estado, limit, offset):
         self.list_calls.append(("agenda", doctor_user_id, estado, limit, offset))
         # The adapter adds the patient on the doctor's agenda rows only.
@@ -202,11 +206,13 @@ def test_listing_requires_a_bearer_token(client: FlaskClient) -> None:
     assert client.get(PATH).status_code == 401
 
 
-def test_laboratory_user_gets_403(client: FlaskClient, store: ListingStore) -> None:
+def test_laboratory_user_lists_the_samples_of_their_own_agenda(
+    client: FlaskClient, store: ListingStore
+) -> None:
     response = client.get(PATH, headers=_auth("tok-lab"))
 
-    assert response.status_code == 403
-    assert store.list_calls == []
+    assert response.status_code == 200
+    assert [call[0] for call in store.list_calls] == ["laboratory"]
 
 
 def test_medico_without_a_doctor_profile_gets_403(client: FlaskClient, store: ListingStore) -> None:
