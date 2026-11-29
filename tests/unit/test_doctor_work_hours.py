@@ -90,7 +90,13 @@ class FakeHoursStore:
         return usuario_id in self.laboratorists
 
     def insert_laboratory_slots(self, laboratorista_id, consultorio_id, desde, hasta, slots):
+        if self.laboratory_starts_taken(laboratorista_id, [start for start, _ in slots]):
+            return None
         return self.insert_generated_slots(laboratorista_id, consultorio_id, desde, hasta, slots)
+
+    def laboratory_starts_taken(self, laboratorista_id, starts):
+        others = self.laboratorists - {laboratorista_id}
+        return {start for start in starts for other in others if (other, start) in self.slots}
 
     def unconfirm_week(self, medico_id, semana):
         self.confirmed.discard((medico_id, semana))
@@ -596,3 +602,23 @@ def test_the_laboratory_week_is_created_on_the_laboratory_agenda() -> None:
 
     assert created == 96
     assert {owner for owner, _start in store.slots} == {laboratorist}
+
+
+def test_two_laboratory_staff_members_never_share_a_slot() -> None:
+    store = FakeHoursStore()
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    store.laboratorists.update({first, second})
+    store.consultorios.add(CONSULTORIO)
+    service = _service(store)
+    monday = {_branch_start(MONDAY, 8), _branch_start(MONDAY, 9)}
+    service.generate_laboratory_week(_admin(), first, CONSULTORIO, MONDAY, monday)
+
+    offered = {s.inicio_utc for s in service.propose_laboratory_week(_admin(), second, MONDAY)}
+
+    assert not offered & monday
+    assert len(offered) == 94
+    with pytest.raises(ValidationFailed):
+        service.generate_laboratory_week(_admin(), second, CONSULTORIO, MONDAY, monday)
+    # The first one still sees their own hours.
+    own = {s.inicio_utc for s in service.propose_laboratory_week(_admin(), first, MONDAY)}
+    assert monday <= own

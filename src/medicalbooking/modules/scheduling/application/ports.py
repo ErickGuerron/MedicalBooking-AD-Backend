@@ -340,8 +340,16 @@ class SchedulingStore(Protocol):
         desde: date,
         hasta: date,
         slots: list[tuple[datetime, datetime]],
-    ) -> tuple[int, int]:
-        """Like insert_generated_slots, for the laboratory staff member in charge of the week."""
+    ) -> tuple[int, int] | None:
+        """Like insert_generated_slots, for the laboratory staff member in charge of the week.
+
+        None, writing nothing, when another one already holds any of these starts."""
+        ...
+
+    def laboratory_starts_taken(
+        self, laboratorista_id: str, starts: list[datetime]
+    ) -> set[datetime]:
+        """Which of these UTC starts another laboratory staff member already holds."""
         ...
 
     def laboratorist_exists(self, usuario_id: str) -> bool:

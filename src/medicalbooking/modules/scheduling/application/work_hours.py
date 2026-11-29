@@ -42,6 +42,7 @@ CURRENT_WEEK_LOCK = timedelta(hours=2)
 # Stable codes the staff app shows as its own messages.
 FUERA_DEL_MARGEN = "FUERA_DEL_MARGEN"
 HORARIO_CON_CITAS = "HORARIO_CON_CITAS"
+LABORATORIO_OCUPADO = "LABORATORIO_OCUPADO"
 
 
 def next_monday(today: date) -> date:
@@ -226,8 +227,8 @@ class WorkHoursService:
         """Sample slots (08:00 to 12:00, Monday to Saturday) of the week. Writes nothing."""
         _require(actor, PERM_GENERATE_SLOTS)
         self._validate_week(semana)
-        self._active_laboratorist(laboratorista_id)
-        return self._slots(LABORATORY_BLOCKS, semana, window=MANANA)
+        laboratorist = self._active_laboratorist(laboratorista_id)
+        return self._free_laboratory_slots(laboratorist, semana)
 
     def generate_laboratory_week(
         self,
@@ -243,18 +244,31 @@ class WorkHoursService:
         laboratorist = self._active_laboratorist(laboratorista_id)
         if not self._store.consultorio_is_active(consultorio_id):
             raise NotFound("Consultorio not found")
-        slots = _keep_selected(self._slots(LABORATORY_BLOCKS, semana, window=MANANA), selected)
-        created, existing = self._store.insert_laboratory_slots(
+        slots = _keep_selected(self._free_laboratory_slots(laboratorist, semana), selected)
+        outcome = self._store.insert_laboratory_slots(
             laboratorist,
             consultorio_id,
             semana,
             semana + timedelta(days=6),
             [(slot.inicio_utc, slot.fin_utc) for slot in slots],
         )
+        if outcome is None:
+            raise Conflict(
+                "Another laboratory staff member already holds some of these slots",
+                code=LABORATORIO_OCUPADO,
+            )
         self._audit(actor, "horario", laboratorist, "generar_horarios_laboratorio", self._clock())
-        return created, existing
+        return outcome
 
     # ---------- helpers ----------
+
+    def _free_laboratory_slots(self, laboratorista_id: str, semana: date) -> list[ProposedSlot]:
+        """The week's sample slots no other laboratory staff member holds: one person per 15-minute slot."""
+        slots = self._slots(LABORATORY_BLOCKS, semana, window=MANANA)
+        taken = self._store.laboratory_starts_taken(
+            laboratorista_id, [slot.inicio_utc for slot in slots]
+        )
+        return [slot for slot in slots if slot.inicio_utc not in taken]
 
     def _active_laboratorist(self, usuario_id: str) -> str:
         if not self._store.laboratorist_exists(usuario_id):

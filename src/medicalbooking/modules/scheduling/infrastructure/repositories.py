@@ -686,10 +686,16 @@ class SqlSchedulingStore:
         desde: date,
         hasta: date,
         slots: list[tuple[datetime, datetime]],
-    ) -> tuple[int, int]:
+    ) -> tuple[int, int] | None:
         return self._insert_slots(
             "laboratorista_id", laboratorista_id, consultorio_id, desde, hasta, slots
         )
+
+    def laboratory_starts_taken(
+        self, laboratorista_id: str, starts: list[datetime]
+    ) -> set[datetime]:
+        with self._engine.connect() as conn:
+            return _taken_by_another_laboratorist(conn, laboratorista_id, starts)
 
     def list_laboratorists(self) -> list[tuple[str, str]]:
         with self._engine.connect() as conn:
@@ -723,10 +729,21 @@ class SqlSchedulingStore:
         desde: date,
         hasta: date,
         slots: list[tuple[datetime, datetime]],
-    ) -> tuple[int, int]:
+    ) -> tuple[int, int] | None:
         # owner_column is one of two names written in this module, never user input.
         owner = "COALESCE({c}.medico_id, {c}.laboratorista_id)"
         with self._engine.begin() as conn:
+            if owner_column == "laboratorista_id":
+                # One laboratory generation at a time, so two cannot both see a slot as free.
+                conn.execute(
+                    text(
+                        "EXEC sp_getapplock @Resource = 'horarios_laboratorio', "
+                        "@LockMode = 'Exclusive', @LockOwner = 'Transaction'"
+                    )
+                )
+                starts = [start for start, _ in slots]
+                if _taken_by_another_laboratorist(conn, owner_id, starts):
+                    return None
             if slots:
                 # Free slots longer than the grid step are replaced by the grid. Slots that have an
                 # appointment record are kept as they are.
@@ -1500,6 +1517,24 @@ def _expire_one(conn, row, moment: datetime) -> None:
         moment,
     )
     emit_cita_snapshot(conn, appointment_id, moment)
+
+
+def _taken_by_another_laboratorist(
+    conn, laboratorista_id: str, starts: list[datetime]
+) -> set[datetime]:
+    if not starts:
+        return set()
+    wanted = {_utc_naive(start): start for start in starts}
+    rows = conn.execute(
+        text(
+            "SELECT h.inicio_utc FROM horarios_disponibles h "
+            "JOIN agendas a ON a.id = h.agenda_id "
+            "WHERE a.laboratorista_id IS NOT NULL AND a.laboratorista_id <> :u "
+            "AND h.inicio_utc BETWEEN :desde AND :hasta"
+        ),
+        {"u": laboratorista_id, "desde": min(wanted), "hasta": max(wanted)},
+    ).all()
+    return {wanted[row.inicio_utc] for row in rows if row.inicio_utc in wanted}
 
 
 def _claim_slots(conn, horario_id: str, servicio_id: str, now: datetime) -> bool:
