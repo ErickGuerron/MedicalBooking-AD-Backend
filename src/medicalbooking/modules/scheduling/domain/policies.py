@@ -20,8 +20,6 @@ PERM_OPEN_CONSULTATION = "consultas.abrir"
 # Only a confirmed appointment can be marked as a no-show; a closed or cancelled one cannot.
 NO_SHOW_APPOINTMENT_STATES = frozenset({"CONFIRMADA"})
 # THE appointment states in which a doctor may open the consultation and order lab tests for it.
-# Payment confirmation does not move an appointment to CONFIRMADA yet (pagos and facturas change,
-# citas.estado does not): until it does, widen this set or fix that step.
 CONSULTATION_APPOINTMENT_STATES = frozenset({"CONFIRMADA", "COMPLETADA"})
 # Notes of the attention (observaciones, plan_tratamiento): mirror the frontend clinical rule.
 CONSULTATION_TEXT_MAX = 1000
