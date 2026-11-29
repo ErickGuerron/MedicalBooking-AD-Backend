@@ -168,6 +168,14 @@ def _summary_json(
         if appointment.medico_telefono is not None:
             medico_data["telefono"] = appointment.medico_telefono
         item["medico"] = medico_data
+    place = _place_json(
+        appointment.consultorio_id,
+        appointment.consultorio_nombre,
+        appointment.sede_id,
+        appointment.sede_nombre,
+    )
+    if place is not None:
+        item["consultorio"] = place
     if appointment.tiene_aprobacion:
         item["tiene_aprobacion"] = True
     if appointment.pago_id is not None:
@@ -183,6 +191,22 @@ def _summary_json(
     return item
 
 
+def _place_json(
+    consultorio_id: str | None,
+    consultorio_nombre: str | None,
+    sede_id: str | None,
+    sede_nombre: str | None,
+) -> dict[str, Any] | None:
+    """Where an appointment or slot is attended: its consultorio and that consultorio's sede."""
+    if consultorio_id is None:
+        return None
+    return {
+        "id": consultorio_id,
+        "nombre": consultorio_nombre,
+        "sede": {"id": sede_id, "nombre": sede_nombre},
+    }
+
+
 def _slot_json(slot: AvailableSlot) -> dict[str, Any]:
     item: dict[str, Any] = {
         "horario_id": slot.horario_id,
@@ -192,6 +216,11 @@ def _slot_json(slot: AvailableSlot) -> dict[str, Any]:
     }
     if slot.medico_nombre is not None:
         item["medico"] = {"id": slot.medico_id, "nombre": slot.medico_nombre}
+    place = _place_json(
+        slot.consultorio_id, slot.consultorio_nombre, slot.sede_id, slot.sede_nombre
+    )
+    if place is not None:
+        item["consultorio"] = place
     return item
 
 
@@ -217,6 +246,7 @@ def availability() -> tuple[Response, int]:
         medico_id=_optional_uuid("medico_id"),
         especialidad_id=_positive_int_query("especialidad_id"),
         servicio_id=_optional_uuid("servicio_id"),
+        sede_id=_optional_uuid("sede_id"),
     )
     return jsonify(items=[_slot_json(slot) for slot in slots]), 200
 

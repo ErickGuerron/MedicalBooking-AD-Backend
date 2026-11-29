@@ -19,6 +19,11 @@ class AvailableSlot:
     fin_utc: datetime
     # Public name of the doctor; None when the adapter does not know it.
     medico_nombre: str | None = None
+    # Where the slot is attended: the agenda's consultorio and its sede. None when unknown.
+    consultorio_id: str | None = None
+    consultorio_nombre: str | None = None
+    sede_id: str | None = None
+    sede_nombre: str | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,11 @@ class AppointmentSummary:
     medico_registro: str | None = None
     medico_telefono: str | None = None
     tiene_aprobacion: bool = False
+    # Where the appointment is attended. None on listings that do not select it.
+    consultorio_id: str | None = None
+    consultorio_nombre: str | None = None
+    sede_id: str | None = None
+    sede_nombre: str | None = None
     # The patient's own listing: the confirmed payment to refund,
     # and the state of the newest refund.
     pago_id: str | None = None
@@ -374,9 +384,11 @@ class SchedulingStore(Protocol):
         franja: str | None = None,
         now: datetime | None = None,
         duracion_min: int | None = None,
+        sede_id: str | None = None,
     ) -> list[AvailableSlot]:
         """Free slots in the window. With `now`, a slot whose pending hold ended by `now` also
-        counts as free; booking it releases that hold first."""
+        counts as free; booking it releases that hold first. With `sede_id`, only the slots whose
+        agenda's consultorio belongs to that sede."""
         ...
 
     def find_slot(self, horario_id: str) -> datetime | None:

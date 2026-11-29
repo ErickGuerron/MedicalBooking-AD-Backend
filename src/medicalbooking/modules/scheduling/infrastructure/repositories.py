@@ -828,6 +828,7 @@ class SqlSchedulingStore:
         franja=None,
         now=None,
         duracion_min=None,
+        sede_id=None,
     ) -> list[AvailableSlot]:
         # A slot still held by a pending appointment whose hold ended is free as well: booking it
         # releases that hold first (see _reserve_once), so the patient never waits for the sweep.
@@ -841,9 +842,13 @@ class SqlSchedulingStore:
         sql = (
             "SELECT TOP (:limite) h.id, COALESCE(m.id, a.laboratorista_id) AS medico_id, "
             "h.inicio_utc, h.fin_utc, "
-            "u.nombre, u.apellido "
+            "u.nombre, u.apellido, "
+            "co.id AS consultorio_id, co.nombre AS consultorio_nombre, "
+            "s.id AS sede_id, s.nombre AS sede_nombre "
             "FROM horarios_disponibles h "
             "JOIN agendas a ON a.id = h.agenda_id "
+            "JOIN consultorios co ON co.id = a.consultorio_id "
+            "JOIN sedes s ON s.id = co.sede_id "
             "LEFT JOIN medicos m ON m.id = a.medico_id "
             "JOIN usuarios u ON u.id = COALESCE(m.usuario_id, a.laboratorista_id) "
             "WHERE "
@@ -867,6 +872,9 @@ class SqlSchedulingStore:
                 "AND me.especialidad_id = :esp) "
             )
             params["esp"] = especialidad_id
+        if sede_id is not None:
+            sql += "AND s.id = :sede "
+            params["sede"] = str(sede_id)
         if franja is not None:
             # Branch time is UTC-5, as the slot generation uses.
             local = "CAST(DATEADD(hour, -5, h.inicio_utc) AS time)"
@@ -901,6 +909,10 @@ class SqlSchedulingStore:
                 inicio_utc=_utc_aware(row.inicio_utc),
                 fin_utc=_utc_aware(row.fin_utc),
                 medico_nombre=f"{row.nombre} {row.apellido}".strip(),
+                consultorio_id=_canonical(row.consultorio_id),
+                consultorio_nombre=row.consultorio_nombre,
+                sede_id=_canonical(row.sede_id),
+                sede_nombre=row.sede_nombre,
             )
             for row in rows
         ]
@@ -1074,6 +1086,14 @@ class SqlSchedulingStore:
                 if row._mapping.get("pago_id")
                 else None,
                 reembolso_estado=row._mapping.get("reembolso_estado"),
+                consultorio_id=_canonical(row._mapping["consultorio_id"])
+                if row._mapping.get("consultorio_id")
+                else None,
+                consultorio_nombre=row._mapping.get("consultorio_nombre"),
+                sede_id=_canonical(row._mapping["sede_id"])
+                if row._mapping.get("sede_id")
+                else None,
+                sede_nombre=row._mapping.get("sede_nombre"),
             )
             for row in rows
         ]
@@ -1644,9 +1664,13 @@ def _release_expired_hold(conn, horario_id: str, moment: datetime) -> None:
 
 
 _SUMMARY_SELECT = "SELECT c.id, c.estado, h.inicio_utc, h.fin_utc "
+# Listings name where each appointment is attended: the agenda's consultorio and its sede.
+# agendas.consultorio_id is NOT NULL, so these joins never drop a row.
 _AGENDA_SUMMARY_SELECT = (
     "SELECT c.id, c.estado, h.inicio_utc, h.fin_utc, c.paciente_id, "
-    "pu.nombre AS paciente_nombre, pu.apellido AS paciente_apellido "
+    "pu.nombre AS paciente_nombre, pu.apellido AS paciente_apellido, "
+    "co.id AS consultorio_id, co.nombre AS consultorio_nombre, "
+    "s.id AS sede_id, s.nombre AS sede_nombre "
 )
 # Patient listing: the doctor of each row, for contact. Ownership: citas.paciente_id -> pacientes.
 _PATIENT_SUMMARY_SELECT = (
@@ -1659,19 +1683,25 @@ _PATIENT_SUMMARY_SELECT = (
     "(SELECT TOP (1) r.estado FROM reembolsos AS r JOIN pagos AS p3 ON p3.id = r.pago_id "
     "JOIN facturas AS f3 ON f3.id = p3.factura_id WHERE f3.cita_id = c.id "
     "ORDER BY CASE WHEN r.estado IN ('PENDIENTE', 'PROCESADO') THEN 0 ELSE 1 END, "
-    "r.solicitado_en DESC) AS reembolso_estado "
+    "r.solicitado_en DESC) AS reembolso_estado, "
+    "co.id AS consultorio_id, co.nombre AS consultorio_nombre, "
+    "s.id AS sede_id, s.nombre AS sede_nombre "
 )
 _PATIENT_SOURCE = (
     "FROM citas c JOIN pacientes p ON p.id = c.paciente_id "
     "JOIN horarios_disponibles h ON h.id = c.horario_id "
-    "JOIN agendas a ON a.id = h.agenda_id LEFT JOIN medicos m ON m.id = a.medico_id "
+    "JOIN agendas a ON a.id = h.agenda_id "
+    "JOIN consultorios co ON co.id = a.consultorio_id JOIN sedes s ON s.id = co.sede_id "
+    "LEFT JOIN medicos m ON m.id = a.medico_id "
     "JOIN usuarios mu ON mu.id = COALESCE(m.usuario_id, a.laboratorista_id) "
     "WHERE p.usuario_id = :usuario "
 )
 # Agenda ownership: slot -> agenda -> medico -> usuario.
 _AGENDA_SOURCE = (
     "FROM citas c JOIN horarios_disponibles h ON h.id = c.horario_id "
-    "JOIN agendas a ON a.id = h.agenda_id LEFT JOIN medicos m ON m.id = a.medico_id "
+    "JOIN agendas a ON a.id = h.agenda_id "
+    "JOIN consultorios co ON co.id = a.consultorio_id JOIN sedes s ON s.id = co.sede_id "
+    "LEFT JOIN medicos m ON m.id = a.medico_id "
     "JOIN pacientes pa ON pa.id = c.paciente_id JOIN usuarios pu ON pu.id = pa.usuario_id "
     "WHERE m.usuario_id = :usuario "
 )
@@ -1679,6 +1709,7 @@ _AGENDA_SOURCE = (
 _LABORATORY_SOURCE = (
     "FROM citas c JOIN horarios_disponibles h ON h.id = c.horario_id "
     "JOIN agendas a ON a.id = h.agenda_id "
+    "JOIN consultorios co ON co.id = a.consultorio_id JOIN sedes s ON s.id = co.sede_id "
     "JOIN pacientes pa ON pa.id = c.paciente_id JOIN usuarios pu ON pu.id = pa.usuario_id "
     "WHERE a.laboratorista_id = :usuario "
 )

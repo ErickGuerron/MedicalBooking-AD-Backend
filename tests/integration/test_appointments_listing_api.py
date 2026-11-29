@@ -311,3 +311,41 @@ def test_candidates_reads_are_audited_ok_and_denials_as_denied(app, engine) -> N
     assert _audit_rows(engine, patient) == [
         ("cita", "listar_revision_cancelacion", "DENEGADO", None, None)
     ]
+
+
+def test_slots_filter_by_sede_and_the_listing_names_the_consultorio(app, engine) -> None:
+    patient = _user(engine, "PACIENTE")
+    _, slot = _agenda(engine)
+    with engine.connect() as conn:
+        sede = conn.execute(
+            text(
+                "SELECT s.id, s.nombre FROM horarios_disponibles h "
+                "JOIN agendas a ON a.id = h.agenda_id "
+                "JOIN consultorios c ON c.id = a.consultorio_id "
+                "JOIN sedes s ON s.id = c.sede_id WHERE h.id = :h"
+            ),
+            {"h": slot},
+        ).one()
+    sede_id = str(uuid.UUID(str(sede.id)))
+    headers = _headers(app, patient)
+    client = app.test_client()
+    window = {
+        "desde": (datetime.now(UTC) + timedelta(days=3)).isoformat(),
+        "hasta": (datetime.now(UTC) + timedelta(days=5)).isoformat(),
+    }
+
+    in_sede = client.get(
+        "/api/v1/availability", query_string={**window, "sede_id": sede_id}, headers=headers
+    ).get_json()["items"]
+    elsewhere = client.get(
+        "/api/v1/availability",
+        query_string={**window, "sede_id": str(uuid.uuid4())},
+        headers=headers,
+    ).get_json()["items"]
+    assert slot in [item["horario_id"] for item in in_sede]
+    assert slot not in [item["horario_id"] for item in elsewhere]
+
+    mine = _book(app, headers, slot, _service(engine))
+    rows = client.get(PATH, headers=headers).get_json()["items"]
+    row = next(item for item in rows if item["id"] == mine)
+    assert row["consultorio"]["sede"] == {"id": sede_id, "nombre": sede.nombre}

@@ -70,6 +70,7 @@ class FakeStore:
         franja=None,
         now=None,
         duracion_min=None,
+        sede_id=None,
     ):
         return [
             AvailableSlot(horario_id=sid, medico_id="medico", inicio_utc=ini, fin_utc=ini)
