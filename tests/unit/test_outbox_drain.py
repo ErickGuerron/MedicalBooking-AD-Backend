@@ -10,7 +10,6 @@ from medicalbooking.modules.synchronization.application.dispatch_service import 
 )
 from medicalbooking.modules.synchronization.application.ports import (
     DeliveryClaim,
-    DeliveryOutcome,
 )
 from medicalbooking.modules.synchronization.domain.events import OutboxEvent
 

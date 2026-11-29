@@ -156,7 +156,10 @@ def test_patient_rows_carry_id_estado_utc_times_and_the_doctor(app, engine) -> N
     items = app.test_client().get(PATH, headers=_headers(app, patient)).get_json()["items"]
     item = next(entry for entry in items if entry["id"] == cita)
 
-    assert set(item) == {"id", "estado", "inicio", "fin", "medico"}
+    # The place is additive: the agenda always has a consultorio and its sede.
+    assert set(item) == {"id", "estado", "inicio", "fin", "medico", "consultorio"}
+    assert set(item["consultorio"]) == {"id", "nombre", "sede"}
+    assert set(item["consultorio"]["sede"]) == {"id", "nombre"}
     assert set(item["medico"]) <= {"id", "nombre", "registro_profesional", "telefono"}
     assert item["medico"]["registro_profesional"] == f"REG-{doctor}"
     assert "paciente" not in item

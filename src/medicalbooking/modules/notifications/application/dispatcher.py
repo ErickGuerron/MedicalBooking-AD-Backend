@@ -68,10 +68,10 @@ class NotificationDispatcher:
         budget: timedelta | None = None,
         workers: int = DEFAULT_WORKERS,
     ) -> SendReport:
-        """Send batch after batch, several messages at once, until nothing is due or the budget is spent.
+        """Send batch after batch, several at once, until nothing is due or the budget is spent.
 
-        Each claimed row is leased before its batch goes out, so the next claim never returns it. The
-        budget is checked between batches, so a batch in progress always finishes.
+        Each claimed row is leased before its batch goes out, so the next claim never returns
+        it. The budget is checked between batches, so a batch in progress always finishes.
         """
         deadline = None if budget is None else self._clock() + budget
         attempted = 0
@@ -82,7 +82,7 @@ class NotificationDispatcher:
                 claimed = self._queue.claim_due(now, now + LEASE, batch_size)
                 if not claimed:
                     break
-                results = list(pool.map(lambda notification: self._attempt(notification, now), claimed))
+                results = list(pool.map(lambda item, at=now: self._attempt(item, at), claimed))
                 attempted += len(claimed)
                 sent += sum(results)
                 if deadline is not None and self._clock() >= deadline:

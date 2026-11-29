@@ -1,4 +1,4 @@
-﻿"""Draft lipid references (NCEP ATP III 2001, NHLBI 2011 pediatric). All rows are BORRADOR.
+"""Draft lipid references (NCEP ATP III 2001, NHLBI 2011 pediatric). All rows are BORRADOR.
 
 Revision ID: 0052_lipidos_ref_draft
 Revises: 0051_agendas_laboratorio
@@ -49,7 +49,6 @@ def downgrade() -> None:
         "UPDATE [conocimiento_analitos] "
         "SET [codigo_loinc] = NULL, [actualizado_en] = SYSUTCDATETIME() "
         "WHERE [nombre] IN (N'Colesterol total', "
-        "N'Triglicéridos') "
+        "N'Triglic\u00e9ridos') "
         "AND [codigo_loinc] IN ('2093-3', '2571-8')"
     )
-

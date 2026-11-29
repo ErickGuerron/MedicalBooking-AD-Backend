@@ -1,15 +1,16 @@
 """Outbox dispatch rules: materialize deliveries, then deliver them in per-aggregate order.
 
-Work is drained in large batches. Within a batch the handlers run in parallel (a bounded pool) and
-their outcomes are written in one transaction, so a backlog of thousands of events costs a handful of
-database round trips per batch instead of several per event.
+Work is drained in large batches. Within a batch the handlers run in parallel (a bounded
+pool) and their outcomes are written in one transaction, so a backlog of thousands of
+events costs a handful of database round trips per batch instead of several per event.
 
-Per-aggregate order is kept by the claim itself: a delivery is only claimable when no earlier event of
-its aggregate and destination is still pending, so two events of one aggregate never share a batch.
+Per-aggregate order is kept by the claim itself: a delivery is only claimable when no
+earlier event of its aggregate and destination is still pending, so two events of one
+aggregate never share a batch.
 
-Handlers run outside any database transaction. A claim holds a lease, and the outcome is written only
-if the lease is still ours, so a dispatcher that stalled past its lease cannot overwrite the result of
-the dispatcher that took over.
+Handlers run outside any database transaction. A claim holds a lease, and the outcome is
+written only if the lease is still ours, so a dispatcher that stalled past its lease
+cannot overwrite the result of the dispatcher that took over.
 """
 
 from __future__ import annotations
@@ -66,8 +67,8 @@ class OutboxDispatchService:
     def run_cycle(self, budget: timedelta | None = None) -> DispatchReport:
         """Materialize, then drain batches until none is due or the time budget is spent.
 
-        The budget is checked between batches: a batch in progress always finishes, so no delivery is
-        left leased by this process.
+        The budget is checked between batches: a batch in progress always finishes, so no
+        delivery is left leased by this process.
         """
         report = DispatchReport(materialized=self.materialize())
         if not self._handlers:

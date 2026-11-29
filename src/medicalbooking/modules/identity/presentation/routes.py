@@ -105,7 +105,7 @@ def login() -> tuple[Response, int]:
     return (
         jsonify(
             access_token=issued.access_token,
-            token_type="Bearer",
+            token_type="Bearer",  # noqa: S106 -- OAuth token type, not a secret
             expires_in=issued.expires_in,
         ),
         200,
