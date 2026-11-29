@@ -413,16 +413,16 @@ class SchedulingService:
     def _check_franja(self, servicio_id: str, slot_start: datetime) -> None:
         """Sample collection is booked in the morning window, consultations in the afternoon.
 
-        The whole service must fit in that window: its first and its last grid step.
+        The whole service must fit in that window: its first and its last minute.
         """
         franja = self._store.service_franja(servicio_id)
         if franja is None:
             return
         start = slot_start if slot_start.tzinfo is not None else slot_start.replace(tzinfo=UTC)
         duration = self._store.service_duration(servicio_id) or SLOT_MINUTES
-        last_step = start + timedelta(minutes=duration - SLOT_MINUTES)
+        last_minute = start + timedelta(minutes=duration - 1)
         if franja_of_start(start.astimezone(BRANCH_TZ).time()) != franja or (
-            franja_of_start(last_step.astimezone(BRANCH_TZ).time()) != franja
+            franja_of_start(last_minute.astimezone(BRANCH_TZ).time()) != franja
         ):
             raise ValidationFailed("This service cannot be booked at this time of day")
 

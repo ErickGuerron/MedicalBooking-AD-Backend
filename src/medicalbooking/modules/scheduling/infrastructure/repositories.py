@@ -887,11 +887,10 @@ class SqlSchedulingStore:
                 "JOIN agendas ay ON ay.id = y.agenda_id "
                 "WHERE COALESCE(ay.medico_id, ay.laboratorista_id) = COALESCE(a.medico_id, "
                 "a.laboratorista_id) "
-                "AND y.inicio_utc <= DATEADD(minute, :ultimo, h.inicio_utc) "
+                "AND y.inicio_utc < DATEADD(minute, :dur, h.inicio_utc) "
                 "AND y.fin_utc >= DATEADD(minute, :dur, h.inicio_utc)) "
             )
             params["dur"] = int(duracion_min)
-            params["ultimo"] = int(duracion_min) - SLOT_MINUTES
         sql += "ORDER BY h.inicio_utc"
         with self._engine.connect() as conn:
             rows = conn.execute(text(sql), params).all()
