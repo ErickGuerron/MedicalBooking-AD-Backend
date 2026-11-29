@@ -1,13 +1,22 @@
 """Outbox dispatch rules: materialize deliveries, then deliver them in per-aggregate order.
 
+Work is drained in large batches. Within a batch the handlers run in parallel (a bounded
+pool) and their outcomes are written in one transaction, so a backlog of thousands of
+events costs a handful of database round trips per batch instead of several per event.
+
+Per-aggregate order is kept by the claim itself: a delivery is only claimable when no
+earlier event of its aggregate and destination is still pending, so two events of one
+aggregate never share a batch.
+
 Handlers run outside any database transaction. A claim holds a lease, and the outcome is
-written only if the lease is still ours, so a dispatcher that stalled past its lease cannot
-overwrite the result of the dispatcher that took over.
+written only if the lease is still ours, so a dispatcher that stalled past its lease
+cannot overwrite the result of the dispatcher that took over.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -19,6 +28,9 @@ from medicalbooking.modules.synchronization.application.ports import (
     PermanentDeliveryError,
 )
 from medicalbooking.modules.synchronization.domain.retry import MAX_ATTEMPTS, backoff_after
+
+DEFAULT_BATCH_SIZE = 500
+DEFAULT_WORKERS = 8
 
 
 @dataclass
@@ -37,7 +49,8 @@ class OutboxDispatchService:
         handlers: Sequence[OutboxHandler],
         clock: Callable[[], datetime],
         lease: timedelta = timedelta(minutes=5),
-        batch_size: int = 50,
+        batch_size: int = DEFAULT_BATCH_SIZE,
+        workers: int = DEFAULT_WORKERS,
     ) -> None:
         self._store = store
         self._handlers = {handler.destination_code: handler for handler in handlers}
@@ -46,40 +59,55 @@ class OutboxDispatchService:
         self._clock = clock
         self._lease = lease
         self._batch_size = batch_size
+        self._workers = max(1, workers)
 
     def materialize(self) -> int:
         return self._store.materialize()
 
-    def run_cycle(self) -> DispatchReport:
+    def run_cycle(self, budget: timedelta | None = None) -> DispatchReport:
+        """Materialize, then drain batches until none is due or the time budget is spent.
+
+        The budget is checked between batches: a batch in progress always finishes, so no
+        delivery is left leased by this process.
+        """
         report = DispatchReport(materialized=self.materialize())
         if not self._handlers:
             return report
         codes = tuple(sorted(self._handlers))
-        while True:
-            now = self._clock()
-            claims = self._store.claim_due(now, now + self._lease, codes, self._batch_size)
-            if not claims:
-                return report
-            for claim in claims:
-                self._deliver(claim, report)
+        deadline = None if budget is None else self._clock() + budget
+        with ThreadPoolExecutor(max_workers=self._workers) as pool:
+            while True:
+                now = self._clock()
+                claims = self._store.claim_due(now, now + self._lease, codes, self._batch_size)
+                if not claims:
+                    return report
+                outcomes = list(pool.map(self._outcome, claims))
+                applied = self._store.complete_many(
+                    list(zip(claims, outcomes, strict=True)), self._clock()
+                )
+                self._tally(report, outcomes, applied)
+                if deadline is not None and self._clock() >= deadline:
+                    return report
 
-    def _deliver(self, claim: DeliveryClaim, report: DispatchReport) -> None:
+    def _outcome(self, claim: DeliveryClaim) -> DeliveryOutcome:
         handler = self._handlers[claim.destination_code]
         attempts = claim.attempts + 1
         try:
             handler.handle(claim.event)
-            outcome = DeliveryOutcome("ENTREGADO", attempts)
+            return DeliveryOutcome("ENTREGADO", attempts)
         except Exception as error:
-            outcome = self._failure(error, attempts, self._clock())
-        applied = self._store.complete(claim, outcome, self._clock())
-        if not applied:
-            report.lease_lost += 1
-        elif outcome.status == "ENTREGADO":
-            report.delivered += 1
-        elif outcome.status == "ERROR_TEMPORAL":
-            report.retry_scheduled += 1
-        else:
-            report.permanent_failures += 1
+            return self._failure(error, attempts, self._clock())
+
+    @staticmethod
+    def _tally(report: DispatchReport, outcomes: list[DeliveryOutcome], applied: int) -> None:
+        report.lease_lost += len(outcomes) - applied
+        for outcome in outcomes:
+            if outcome.status == "ENTREGADO":
+                report.delivered += 1
+            elif outcome.status == "ERROR_TEMPORAL":
+                report.retry_scheduled += 1
+            else:
+                report.permanent_failures += 1
 
     @staticmethod
     def _failure(error: Exception, attempts: int, now: datetime) -> DeliveryOutcome:

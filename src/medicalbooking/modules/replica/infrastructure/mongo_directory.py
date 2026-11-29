@@ -73,3 +73,22 @@ def replace_directory_mongo(snapshot: DirectorySnapshot, database: Any) -> None:
                     {"$set": {"medico_id": medico_id}},
                     session=session,
                 )
+            for (
+                cita_id,
+                consultorio_id,
+                consultorio_nombre,
+                sede_id,
+                sede_nombre,
+            ) in snapshot.citas_lugar:
+                database[CITAS].update_one(
+                    {"_id": cita_id},
+                    {
+                        "$set": {
+                            "consultorio_id": consultorio_id,
+                            "consultorio_nombre": consultorio_nombre,
+                            "sede_id": sede_id,
+                            "sede_nombre": sede_nombre,
+                        }
+                    },
+                    session=session,
+                )

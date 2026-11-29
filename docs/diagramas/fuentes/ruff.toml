@@ -1,0 +1,5 @@
+# Scripts de dibujo de diagramas (coordenadas y textos largos).
+extend = "../../../pyproject.toml"
+
+[lint]
+extend-ignore = ["E501", "B007"]

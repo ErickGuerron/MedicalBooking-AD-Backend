@@ -24,6 +24,7 @@ from medicalbooking.modules.history.application.ports import (
     Entry,
     EventRow,
     HistoryStore,
+    PastConsultation,
     VitalSigns,
 )
 from medicalbooking.modules.history.domain.policies import (
@@ -149,6 +150,15 @@ class HistoryService:
         vitals = self._store.list_vitals(paciente_id, start, end)
         self._audit(actor, paciente_id, _HISTORY, paciente_id, "consultar", "OK")
         return HistoryView(paciente_id=paciente_id, entries=entries, vitals=vitals)
+
+    def list_consultations(self, actor: AccessProfile, paciente_id: str) -> list[PastConsultation]:
+        """Past consultations of a patient, with the doctor who registered each one. Same access
+        rule as the history: the treating doctor, or the patient reading their own."""
+        if not self._can_read(actor, paciente_id):
+            raise self._denied(actor, paciente_id, _HISTORY, paciente_id, "consultar_consultas")
+        items = self._store.list_consultations(paciente_id)
+        self._audit(actor, paciente_id, _HISTORY, paciente_id, "consultar_consultas", "OK")
+        return items
 
     def list_events(
         self,

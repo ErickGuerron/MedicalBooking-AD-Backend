@@ -1,0 +1,29 @@
+---
+title: "Arquitectura del sistema Angular (personal)"
+---
+flowchart TB
+    subgraph SHELL["shell/staff-shell.ts"]
+        MOD["app-modules.ts<br/>módulos visibles según permisos"]
+    end
+    subgraph GUARDS["Guardias de ruta"]
+        G1["authGuard"]
+        G2["guestGuard"]
+        G3["roleGuard"]
+        G4["permissionGuard"]
+    end
+    INT["app.interceptor.ts<br/>agrega el token · cierra sesión ante 401"]
+    ENV["public/env.js<br/>URL de la API sin recompilar"]
+    subgraph FEAT["src/app/features/«módulo»/{data, domain, presentation}"]
+        M1["Agenda del médico"]
+        M2["Aprobación de cancelaciones"]
+        M3["Órdenes y resultados"]
+        M4["Mi horario / Planificación semanal"]
+        M5["Sedes y consultorios"]
+        M6["Historia clínica"]
+        M7["Conocimiento clínico"]
+        M8["Reportes y monitoreo"]
+        M9["Usuarios y roles"]
+    end
+    SHELL --> GUARDS --> FEAT
+    FEAT --> INT --> API[("API REST /api/v1")]
+    ENV --> INT

@@ -1,0 +1,28 @@
+---
+title: "Arquitectura del portal Flutter (Clean Architecture por funcionalidad)"
+---
+flowchart TB
+    subgraph APP["lib/app"]
+        DEP["dependencies.dart<br/>inyección: modo API o demostración"]
+        RT["router y tema"]
+    end
+    subgraph CORE["lib/core"]
+        HTTP["http/api_client.dart<br/>Bearer, JSON, problem+json → AppError,<br/>READ_ONLY_MODE"]
+        IDK["http/idempotency_key.dart"]
+        SES["web_session_store.dart<br/>sessionStorage"]
+        TZ["time/branch_time.dart<br/>UTC → America/Guayaquil"]
+    end
+    subgraph F["lib/features/«funcionalidad»"]
+        PR["presentation<br/>controladores, páginas, widgets"]
+        DO["domain<br/>entidades, políticas,<br/>interfaces, casos de uso"]
+        DA["data<br/>http_*_repository · demo_*_repository"]
+        PR --> DO
+        DA -. "implementa" .-> DO
+    end
+    FEATS["catalog · auth · booking · payments · lab_results ·<br/>clinical_history · profile · portal"]
+    DEP --> DA
+    DA --> HTTP
+    HTTP --> API[("API REST<br/>medilo-backend.duckdns.org/api/v1")]
+    IDK --> DA
+    SES --> HTTP
+    F --- FEATS

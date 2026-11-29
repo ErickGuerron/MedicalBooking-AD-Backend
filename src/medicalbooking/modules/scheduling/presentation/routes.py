@@ -8,7 +8,16 @@ from datetime import date, datetime, time
 from typing import Any
 
 from flask import Blueprint, Response, current_app, g, jsonify, request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    ValidationError,
+)
 
 from medicalbooking.modules.identity.presentation.routes import authenticated
 from medicalbooking.modules.scheduling.application.office_admin import OfficeAdminService
@@ -159,6 +168,14 @@ def _summary_json(
         if appointment.medico_telefono is not None:
             medico_data["telefono"] = appointment.medico_telefono
         item["medico"] = medico_data
+    place = _place_json(
+        appointment.consultorio_id,
+        appointment.consultorio_nombre,
+        appointment.sede_id,
+        appointment.sede_nombre,
+    )
+    if place is not None:
+        item["consultorio"] = place
     if appointment.tiene_aprobacion:
         item["tiene_aprobacion"] = True
     if appointment.pago_id is not None:
@@ -174,6 +191,22 @@ def _summary_json(
     return item
 
 
+def _place_json(
+    consultorio_id: str | None,
+    consultorio_nombre: str | None,
+    sede_id: str | None,
+    sede_nombre: str | None,
+) -> dict[str, Any] | None:
+    """Where an appointment or slot is attended: its consultorio and that consultorio's sede."""
+    if consultorio_id is None:
+        return None
+    return {
+        "id": consultorio_id,
+        "nombre": consultorio_nombre,
+        "sede": {"id": sede_id, "nombre": sede_nombre},
+    }
+
+
 def _slot_json(slot: AvailableSlot) -> dict[str, Any]:
     item: dict[str, Any] = {
         "horario_id": slot.horario_id,
@@ -183,6 +216,11 @@ def _slot_json(slot: AvailableSlot) -> dict[str, Any]:
     }
     if slot.medico_nombre is not None:
         item["medico"] = {"id": slot.medico_id, "nombre": slot.medico_nombre}
+    place = _place_json(
+        slot.consultorio_id, slot.consultorio_nombre, slot.sede_id, slot.sede_nombre
+    )
+    if place is not None:
+        item["consultorio"] = place
     return item
 
 
@@ -208,6 +246,7 @@ def availability() -> tuple[Response, int]:
         medico_id=_optional_uuid("medico_id"),
         especialidad_id=_positive_int_query("especialidad_id"),
         servicio_id=_optional_uuid("servicio_id"),
+        sede_id=_optional_uuid("sede_id"),
     )
     return jsonify(items=[_slot_json(slot) for slot in slots]), 200
 
@@ -261,6 +300,30 @@ def open_consultation(appointment_id: uuid.UUID) -> tuple[Response, int]:
         "motivo_consulta": consultation.motivo_consulta,
     }
     return jsonify(body), 201 if created else 200
+
+
+class SampleOutcomeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    asistio: StrictBool
+
+
+@scheduling_bp.post("/appointments/<uuid:appointment_id>/muestra")
+@authenticated
+def mark_sample_outcome(appointment_id: uuid.UUID) -> tuple[Response, int]:
+    """The laboratory staff member in charge of the day records attended or not."""
+    body = _validate(SampleOutcomeRequest)
+    _service().mark_sample_outcome(g.actor, str(appointment_id), asistio=body.asistio)
+    estado = "COMPLETADA" if body.asistio else "NO_ASISTIO"
+    return jsonify(id=str(appointment_id), estado=estado), 200
+
+
+@scheduling_bp.post("/appointments/<uuid:appointment_id>/no-show")
+@authenticated
+def mark_no_show(appointment_id: uuid.UUID) -> tuple[Response, int]:
+    """The doctor of the agenda records that the patient did not attend a confirmed appointment."""
+    _service().mark_no_show(g.actor, str(appointment_id))
+    return jsonify(id=str(appointment_id), estado="NO_ASISTIO"), 200
 
 
 @scheduling_bp.post("/appointments/<uuid:appointment_id>/consultation/close")
@@ -396,6 +459,18 @@ class GenerateSlotsRequest(BaseModel):
     consultorio_id: uuid.UUID
     # The Monday that starts the week to create.
     semana: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    # Optional: the UTC starts of the proposed slots to create. Omitted means every proposed slot.
+    horarios: list[datetime] | None = None
+
+
+class GenerateLaboratorySlotsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The laboratory staff member in charge of the week.
+    laboratorista_id: uuid.UUID
+    consultorio_id: uuid.UUID
+    semana: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    horarios: list[datetime] | None = None
 
 
 class CreateSedeRequest(BaseModel):
@@ -403,6 +478,9 @@ class CreateSedeRequest(BaseModel):
 
     nombre: StrictStr
     direccion: StrictStr | None = None
+    # Optional map position; the use case requires both or neither.
+    latitud: StrictInt | StrictFloat | None = None
+    longitud: StrictInt | StrictFloat | None = None
 
 
 class UpdateSedeRequest(BaseModel):
@@ -413,6 +491,8 @@ class UpdateSedeRequest(BaseModel):
     nombre: StrictStr | None = None
     direccion: StrictStr | None = None
     activo: StrictBool | None = None
+    latitud: StrictInt | StrictFloat | None = None
+    longitud: StrictInt | StrictFloat | None = None
 
 
 class CreateConsultorioRequest(BaseModel):
@@ -442,6 +522,8 @@ def _sede_json(sede: SedeDetail) -> dict[str, Any]:
         "nombre": sede.nombre,
         "direccion": sede.direccion,
         "activo": sede.activo,
+        "latitud": sede.latitud,
+        "longitud": sede.longitud,
         "consultorios": [
             {"id": c.id, "nombre": c.nombre, "activo": c.activo} for c in sede.consultorios
         ],
@@ -489,12 +571,22 @@ def my_work_hours() -> tuple[Response, int]:
 @scheduling_bp.put("/me/horario-trabajo")
 @authenticated
 def set_my_work_hours() -> tuple[Response, int]:
+    return jsonify(_hours_json(_work_hours().set_my_work_hours(g.actor, _request_blocks()))), 200
+
+
+@scheduling_bp.put("/me/horario-trabajo/semana-actual")
+@authenticated
+def set_my_current_week_hours() -> tuple[Response, int]:
+    blocks = _request_blocks()
+    return jsonify(_hours_json(_work_hours().set_current_week_hours(g.actor, blocks))), 200
+
+
+def _request_blocks() -> list[WorkBlock]:
     body = _validate(WorkHoursRequest)
-    blocks = [
+    return [
         WorkBlock(dia_semana=item.dia_semana, inicio=_hhmm(item.inicio), fin=_hhmm(item.fin))
         for item in body.bloques
     ]
-    return jsonify(_hours_json(_work_hours().set_my_work_hours(g.actor, blocks))), 200
 
 
 def _hours_json(hours: Any) -> dict[str, Any]:
@@ -503,6 +595,8 @@ def _hours_json(hours: Any) -> dict[str, Any]:
         "vigente_desde": hours.vigente_desde.isoformat(),
         "actual": [_block_json(block) for block in hours.actual],
         "proximo": [_block_json(block) for block in hours.proximo],
+        "proximo_confirmado": hours.proximo_confirmado,
+        "corte_semana_actual": hours.corte_semana_actual.isoformat(),
     }
 
 
@@ -530,11 +624,29 @@ def list_sedes() -> tuple[Response, int]:
     return jsonify(items=[_sede_json(s) for s in sedes]), 200
 
 
+@scheduling_bp.get("/public/sedes")
+def list_public_sedes() -> tuple[Response, int]:
+    """The active sedes for the public map: name, address and position, no session needed."""
+    sedes = _offices().list_public_sedes()
+    return jsonify(
+        items=[
+            {
+                "id": s.id,
+                "nombre": s.nombre,
+                "direccion": s.direccion,
+                "latitud": s.latitud,
+                "longitud": s.longitud,
+            }
+            for s in sedes
+        ]
+    ), 200
+
+
 @scheduling_bp.post("/admin/sedes")
 @authenticated
 def create_sede() -> tuple[Response, int]:
     body = _validate(CreateSedeRequest)
-    sede = _offices().create_sede(g.actor, body.nombre, body.direccion)
+    sede = _offices().create_sede(g.actor, body.nombre, body.direccion, body.latitud, body.longitud)
     return jsonify(_sede_json(sede)), 201
 
 
@@ -579,17 +691,64 @@ def propose_slots() -> tuple[Response, int]:
         }
         for slot in proposal
     ]
-    return jsonify(items=items, total=len(items)), 200
+    confirmed = _work_hours().is_week_confirmed(g.actor, medico, _week_query())
+    return jsonify(items=items, total=len(items), semana_confirmada=confirmed), 200
 
 
 @scheduling_bp.post("/admin/horarios/generar")
 @authenticated
 def generate_slots() -> tuple[Response, int]:
     body = _validate(GenerateSlotsRequest)
+    if body.horarios is not None and any(item.tzinfo is None for item in body.horarios):
+        raise ValidationFailed("'horarios' must include a time zone offset")
+    selected = None if body.horarios is None else set(body.horarios)
     created, existing = _work_hours().generate_week(
         g.actor,
         str(body.medico_id),
         str(body.consultorio_id),
         _parse_day(body.semana),
+        selected,
+    )
+    return jsonify(creados=created, existentes=existing), 201
+
+
+@scheduling_bp.get("/admin/laboratoristas")
+@authenticated
+def list_laboratorists() -> tuple[Response, int]:
+    people = _work_hours().list_laboratorists(g.actor)
+    return jsonify(items=[{"id": uid, "nombre": name} for uid, name in people]), 200
+
+
+@scheduling_bp.get("/admin/horarios/propuesta-laboratorio")
+@authenticated
+def propose_laboratory_slots() -> tuple[Response, int]:
+    laboratorista = _optional_uuid("laboratorista_id")
+    if laboratorista is None:
+        raise ValidationFailed("'laboratorista_id' is required")
+    proposal = _work_hours().propose_laboratory_week(g.actor, str(laboratorista), _week_query())
+    items = [
+        {
+            "inicio_utc": slot.inicio_utc.isoformat(),
+            "fin_utc": slot.fin_utc.isoformat(),
+            "franja": slot.franja,
+        }
+        for slot in proposal
+    ]
+    return jsonify(items=items, total=len(items)), 200
+
+
+@scheduling_bp.post("/admin/horarios/generar-laboratorio")
+@authenticated
+def generate_laboratory_slots() -> tuple[Response, int]:
+    body = _validate(GenerateLaboratorySlotsRequest)
+    if body.horarios is not None and any(item.tzinfo is None for item in body.horarios):
+        raise ValidationFailed("'horarios' must include a time zone offset")
+    selected = None if body.horarios is None else set(body.horarios)
+    created, existing = _work_hours().generate_laboratory_week(
+        g.actor,
+        str(body.laboratorista_id),
+        str(body.consultorio_id),
+        _parse_day(body.semana),
+        selected,
     )
     return jsonify(creados=created, existentes=existing), 201

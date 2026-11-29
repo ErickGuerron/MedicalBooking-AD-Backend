@@ -46,6 +46,8 @@ class FakeOfficeStore:
             direccion=row["direccion"],
             activo=row["activo"],
             consultorios=offices,
+            latitud=row.get("latitud"),
+            longitud=row.get("longitud"),
         )
 
     def list_sedes(self):
@@ -54,11 +56,23 @@ class FakeOfficeStore:
     def get_sede(self, sede_id):
         return self._sede_detail(sede_id) if sede_id in self.sedes else None
 
-    def insert_sede(self, sede_id, nombre, direccion):
-        self.sedes[sede_id] = {"nombre": nombre, "direccion": direccion, "activo": True}
+    def insert_sede(self, sede_id, nombre, direccion, latitud, longitud):
+        self.sedes[sede_id] = {
+            "nombre": nombre,
+            "direccion": direccion,
+            "activo": True,
+            "latitud": latitud,
+            "longitud": longitud,
+        }
 
-    def update_sede(self, sede_id, nombre, direccion, activo):
-        self.sedes[sede_id] = {"nombre": nombre, "direccion": direccion, "activo": activo}
+    def update_sede(self, sede_id, nombre, direccion, activo, latitud, longitud):
+        self.sedes[sede_id] = {
+            "nombre": nombre,
+            "direccion": direccion,
+            "activo": activo,
+            "latitud": latitud,
+            "longitud": longitud,
+        }
 
     def get_consultorio(self, consultorio_id):
         row = self.consultorios.get(consultorio_id)
@@ -253,3 +267,51 @@ def test_consultorio_rename_to_an_existing_name_is_a_conflict(service):
 def test_consultorio_update_of_unknown_id_is_not_found(service):
     with pytest.raises(NotFound):
         service.update_consultorio(ADMIN, str(uuid.uuid4()), {"nombre": "x"})
+
+
+# ---------- optional map coordinates ----------
+
+
+def test_a_sede_is_created_with_both_coordinates(service: OfficeAdminService) -> None:
+    sede = service.create_sede(ADMIN, "Sede Norte", "Av. del Parque 480", -0.2201, -78.5123)
+    assert (sede.latitud, sede.longitud) == (-0.2201, -78.5123)
+
+
+def test_a_sede_without_coordinates_keeps_them_missing(service: OfficeAdminService) -> None:
+    sede = service.create_sede(ADMIN, "Sede Sur", None)
+    assert sede.latitud is None and sede.longitud is None
+
+
+@pytest.mark.parametrize(
+    ("latitud", "longitud"),
+    [(-0.22, None), (None, -78.5), (91, 0), (0, 181), (True, 0), ("0.1", 0), (float("nan"), 0)],
+)
+def test_coordinates_must_come_in_pairs_and_in_range(
+    service: OfficeAdminService, latitud, longitud
+) -> None:
+    with pytest.raises(ValidationFailed):
+        service.create_sede(ADMIN, "Sede", None, latitud, longitud)
+
+
+def test_a_partial_coordinate_update_is_checked_against_the_stored_partner(
+    service: OfficeAdminService, store: FakeOfficeStore
+) -> None:
+    sede = service.create_sede(ADMIN, "Sede", None, -0.2, -78.5)
+    updated = service.update_sede(ADMIN, sede.id, {"latitud": -0.3})
+    assert (updated.latitud, updated.longitud) == (-0.3, -78.5)
+    with pytest.raises(ValidationFailed):
+        service.update_sede(ADMIN, sede.id, {"latitud": None})
+    assert store.sedes[sede.id]["latitud"] == -0.3
+
+
+def test_clearing_both_coordinates_leaves_the_sede_unplaced(service: OfficeAdminService) -> None:
+    sede = service.create_sede(ADMIN, "Sede", None, -0.2, -78.5)
+    cleared = service.update_sede(ADMIN, sede.id, {"latitud": None, "longitud": None})
+    assert cleared.latitud is None and cleared.longitud is None
+
+
+def test_the_public_list_shows_only_active_sedes(service: OfficeAdminService) -> None:
+    active = service.create_sede(ADMIN, "Activa", None, -0.2, -78.5)
+    inactive = service.create_sede(ADMIN, "Inactiva", None)
+    service.update_sede(ADMIN, inactive.id, {"activo": False})
+    assert [s.id for s in service.list_public_sedes()] == [active.id]

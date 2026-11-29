@@ -1,0 +1,36 @@
+---
+title: "Arquitectura interna del backend: monolito modular hexagonal"
+---
+flowchart TB
+    subgraph IN["Adaptadores de entrada (presentation)"]
+        REST["Blueprints Flask REST<br/>/api/v1/*  (OpenAPI 3)"]
+        SOAP["Endpoint SOAP 1.1<br/>/soap/laboratory  (WSDL)"]
+        WH["Webhook Stripe<br/>/api/v1/payments/webhook"]
+        CLI["Workers por lotes (cron)<br/>outbox, notificaciones, expiración,<br/>watermark, reconciliación"]
+    end
+    subgraph APP["Aplicación (casos de uso y puertos)"]
+        UC1["SchedulingService"]
+        UC2["PaymentService"]
+        UC3["LaboratoryService"]
+        UC4["TreatmentService"]
+        UC5["IdentityService"]
+        UC6["DispatchService"]
+        P1{{"Puertos: repositorios,<br/>pasarela de pago, correo,<br/>almacenamiento, réplica"}}
+    end
+    subgraph DOM["Dominio (Python puro)"]
+        D1["Políticas y estados<br/>(cita, orden, pago, tratamiento)"]
+        D2["Reglas clínicas<br/>(anemia, ferropenia, diabetes)"]
+        D3["Eventos de dominio"]
+    end
+    subgraph OUT["Adaptadores de salida (infrastructure)"]
+        O1["SQLAlchemy + pyodbc<br/>Azure SQL"]
+        O2["psycopg<br/>Supabase"]
+        O3["PyMongo / GridFS<br/>MongoDB Atlas"]
+        O4["httpx → Stripe"]
+        O5["httpx → Brevo"]
+        O6["Outbox transaccional"]
+    end
+    REST & SOAP & WH & CLI --> UC1 & UC2 & UC3 & UC4 & UC5 & UC6
+    UC1 & UC2 & UC3 & UC4 & UC5 & UC6 --> D1 & D2 & D3
+    UC1 & UC2 & UC3 & UC4 & UC5 & UC6 --> P1
+    P1 -. "implementan" .- O1 & O2 & O3 & O4 & O5 & O6

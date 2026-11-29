@@ -60,7 +60,18 @@ class FakeStore:
     def late_cancellations_since(self, patient_user_id, *, since, notice_hours):
         return self.late_cancellations
 
-    def list_available(self, start, end, medico_id, limit, especialidad_id=None, franja=None):
+    def list_available(
+        self,
+        start,
+        end,
+        medico_id,
+        limit,
+        especialidad_id=None,
+        franja=None,
+        now=None,
+        duracion_min=None,
+        sede_id=None,
+    ):
         return [
             AvailableSlot(horario_id=sid, medico_id="medico", inicio_utc=ini, fin_utc=ini)
             for sid, ini in sorted(self.slots.items(), key=lambda item: item[1])
@@ -77,6 +88,9 @@ class FakeStore:
 
     def service_franja(self, servicio_id):
         return self.franjas.get(servicio_id)
+
+    def service_duration(self, servicio_id):
+        return None
 
     def find_appointment_by_key(self, key):
         return next((a for a in self.appointments.values() if a.key == key), None)
@@ -447,3 +461,19 @@ def test_two_late_cancellations_still_allow_booking(store, patient) -> None:
     store.late_cancellations = 2
 
     assert _book(_service(store), patient, store).replayed is False
+
+
+@pytest.mark.parametrize(("minute", "fits"), [(30, True), (45, False)])
+def test_a_twenty_minute_sample_must_end_by_noon(store, patient, minute, fits) -> None:
+    store.franjas["servicio-activo"] = "MANANA"
+    store.service_duration = lambda servicio_id: 20
+    store.slots["tarde-manana"] = datetime(2026, 11, 3, 16, minute, tzinfo=UTC)  # 11:xx branch
+
+    def book():
+        return _book(_service(store), patient, store, horario_id="tarde-manana")
+
+    if fits:
+        assert book().appointment.estado == "PENDIENTE_PAGO"
+    else:
+        with pytest.raises(ValidationFailed):
+            book()

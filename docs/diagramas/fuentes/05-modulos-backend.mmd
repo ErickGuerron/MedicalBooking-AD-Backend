@@ -1,0 +1,38 @@
+---
+title: "Módulos del backend y servicios lógicos"
+---
+flowchart LR
+    subgraph T["Transversales"]
+        identity["identity<br/>usuarios, JWT, RBAC"]
+        catalog["catalog<br/>especialidades, servicios, médicos"]
+        shared["shared<br/>BD, outbox, solo lectura,<br/>errores, health, OpenAPI"]
+    end
+    subgraph S["Servicios lógicos (Fase VII)"]
+        scheduling["1 · scheduling<br/>servicio de citas"]
+        payments["2 · payments<br/>servicio de pagos"]
+        laboratory["3 · laboratory<br/>exámenes y resultados"]
+        treatments["4 · treatments<br/>tratamientos"]
+        notifications["5 · notifications<br/>notificaciones"]
+        interoperability["6 · interoperability<br/>servicio SOAP"]
+    end
+    subgraph C["Complementarios"]
+        history["history<br/>historia clínica"]
+        clinical["clinical<br/>conocimiento y propuestas"]
+        reporting["reporting<br/>reportes y monitoreo"]
+    end
+    subgraph R["Replicación"]
+        synchronization["synchronization<br/>despacho, watermark,<br/>reconciliación"]
+        replica["replica<br/>proyecciones y contingencia"]
+    end
+    scheduling -- "cita.reservada / cancelada" --> synchronization
+    payments -- "pago.actualizado" --> synchronization
+    laboratory -- "resultado_laboratorio.*" --> synchronization
+    treatments -- "tratamiento.*" --> synchronization
+    synchronization -- "entrega" --> notifications
+    synchronization -- "entrega" --> replica
+    interoperability -- "consulta estado" --> laboratory
+    clinical -- "evalúa resultados" --> laboratory
+    scheduling --> identity
+    payments --> scheduling
+    laboratory --> identity
+    reporting --> scheduling & payments & laboratory

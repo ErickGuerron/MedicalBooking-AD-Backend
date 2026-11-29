@@ -48,6 +48,10 @@ class FakeStore:
         self.outcomes.append((claim, outcome))
         return True
 
+    def complete_many(self, items, now) -> int:
+        self.outcomes.extend(items)
+        return len(items)
+
 
 class FakeHandler:
     def __init__(self, code: str = "NOTIFICATIONS", error: Exception | None = None) -> None:

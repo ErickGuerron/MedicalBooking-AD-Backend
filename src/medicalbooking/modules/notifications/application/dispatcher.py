@@ -8,6 +8,7 @@ the body or any credential.
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -26,6 +27,8 @@ from medicalbooking.modules.notifications.domain.templates import TEMPLATES
 # A claim holds its rows this long; a crashed worker's rows become due again after it.
 LEASE = timedelta(minutes=5)
 _MAX_ERROR_CODE_LENGTH = 100
+# How many messages go out at once. Brevo accepts parallel requests; this keeps the rate bounded.
+DEFAULT_WORKERS = 8
 
 
 @dataclass(frozen=True)
@@ -58,6 +61,33 @@ class NotificationDispatcher:
             if self._attempt(notification, now):
                 sent += 1
         return SendReport(attempted=len(claimed), sent=sent, failed=len(claimed) - sent)
+
+    def drain(
+        self,
+        batch_size: int,
+        budget: timedelta | None = None,
+        workers: int = DEFAULT_WORKERS,
+    ) -> SendReport:
+        """Send batch after batch, several at once, until nothing is due or the budget is spent.
+
+        Each claimed row is leased before its batch goes out, so the next claim never returns
+        it. The budget is checked between batches, so a batch in progress always finishes.
+        """
+        deadline = None if budget is None else self._clock() + budget
+        attempted = 0
+        sent = 0
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            while True:
+                now = self._clock()
+                claimed = self._queue.claim_due(now, now + LEASE, batch_size)
+                if not claimed:
+                    break
+                results = list(pool.map(lambda item, at=now: self._attempt(item, at), claimed))
+                attempted += len(claimed)
+                sent += sum(results)
+                if deadline is not None and self._clock() >= deadline:
+                    break
+        return SendReport(attempted=attempted, sent=sent, failed=attempted - sent)
 
     def _content(self, notification: DueNotification) -> EmailContent:
         if self._content_for is not None:

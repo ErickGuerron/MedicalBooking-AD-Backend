@@ -1,0 +1,21 @@
+---
+title: "Flujo de notificaciones por correo (Brevo)"
+---
+flowchart LR
+    EV["Evento de dominio en el outbox<br/>cita.reservada, cita.cancelada,<br/>pago.actualizado, resultado_laboratorio.*"]
+    REM["appointment_reminders<br/>06:00 hora de Ecuador"]
+    DSP["Despachador<br/>destino NOTIFICACIONES"]
+    H["NotificationOutboxHandler<br/>clave idempotente evento:plantilla"]
+    Q[("notificaciones<br/>PENDIENTE")]
+    S["send_notifications<br/>(cada minuto, VM1)"]
+    B["API HTTP de Brevo"]
+    OK["ENVIADA"]
+    RT["reintento a 1, 2, 4 y 8 min"]
+    KO["FALLIDA tras 5 intentos<br/>(código corto, p. ej. BREVO_HTTP_503)"]
+    EV --> DSP --> H --> Q
+    REM --> Q
+    Q --> S --> B
+    B -- "2xx" --> OK
+    B -- "error" --> RT --> S
+    RT --> KO
+    T["Plantillas MJML → HTML<br/>sin valores clínicos"] -.-> S

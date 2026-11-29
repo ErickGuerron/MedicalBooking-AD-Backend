@@ -215,7 +215,8 @@ Errors use `application/problem+json` with `correlation_id`.
 | `GET /api/v1/knowledge/analytes/{id}/references?fecha=` | Validated reference ranges valid on a date | Drafts are never listed |
 | `POST /api/v1/knowledge/analytes/{id}/references` | Create a draft reference range | Requires `conocimiento.administrar`. Invisible until validated |
 | `GET /api/v1/knowledge/references?analito_id=&estado=` | List reference ranges with their state | Requires `conocimiento.validar` or `conocimiento.administrar`. Listing `BORRADOR` needs `analito_id`; unknown analyte gets 404 |
-| `POST /api/v1/knowledge/references/{id}/validate` | Validate a draft range | Requires `conocimiento.validar`. 409 when it overlaps a validated range |
+| `GET /api/v1/knowledge/references/{id}` | One range with its analyte, source and `validado_en` | Requires `conocimiento.validar` or `conocimiento.administrar`. Unknown id gets 404 |
+| `POST /api/v1/knowledge/references/{id}/validate` | Validate a draft range | Requires `conocimiento.validar`. 409 when it overlaps a validated range. Stores who validated it and when (`validado_por`, `validado_en`) |
 | `GET /api/v1/knowledge/rules?estado=` | List declarative rules | Requires `conocimiento.leer` (validated rules only). `conocimiento.validar` or `conocimiento.administrar` also see drafts; asking for `BORRADOR` without them gets 403 |
 | `POST /api/v1/knowledge/rules` | Create a declarative rule draft | Requires `conocimiento.administrar`. Numeric criteria need a unit |
 | `POST /api/v1/knowledge/rules/{id}/validate` | Validate a rule draft | Requires `conocimiento.validar`. Only validated rules run |

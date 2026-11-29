@@ -96,6 +96,11 @@ class InvoiceRecord:
     estado: str
     total: Decimal
     moneda: str
+    # The appointment this invoice bills. Checkout charges only while the appointment is pending
+    # payment, its hold has not ended and its slot has not started.
+    cita_estado: str | None = None
+    cita_expira_en: datetime | None = None
+    cita_inicio: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -243,11 +248,14 @@ class BillingService:
         gateway: CheckoutGateway,
         clock: Callable[[], datetime],
         customers: CustomerResolver,
+        after_confirmed: Callable[[str], None] | None = None,
     ) -> None:
         self._store = store
         self._gateway = gateway
         self._clock = clock
         self._customers = customers
+        # Called with the Stripe session id after a payment is confirmed and committed.
+        self._after_confirmed = after_confirmed
 
     def create_invoice(self, actor: AccessProfile, *, cita_id: str) -> InvoiceRecord:
         _require(actor, PERM_INVOICE_CREATE)
@@ -318,6 +326,7 @@ class BillingService:
         # state or the provider configuration that authorized it.
         if invoice.estado != FACTURA_PENDIENTE:
             raise Conflict("The invoice is not pending payment")
+        self._require_payable_appointment(invoice)
         if not self._gateway.is_configured():
             raise ServiceUnavailable("Payment provider is not configured")
 
@@ -355,6 +364,25 @@ class BillingService:
             invoice, reservation.payment, idempotency_key, replayed=False, retry=False
         )
 
+    def _require_payable_appointment(self, invoice: InvoiceRecord) -> None:
+        """Refuse to charge for an appointment that can no longer be kept.
+
+        The hold is what keeps the slot for the patient. Once it has ended the slot may be sold to
+        someone else, and once the slot has started the visit is over; a payment then would charge
+        for nothing. The check runs before any replay, resume or new session, so an open session
+        from before the deadline cannot be paid either. An invoice without an appointment has
+        nothing to check.
+        """
+        if invoice.cita_estado is None:
+            return
+        if invoice.cita_estado != "PENDIENTE_PAGO":
+            raise Conflict("The appointment is no longer pending payment")
+        now = self._clock()
+        if invoice.cita_expira_en is None or now >= invoice.cita_expira_en:
+            raise Conflict("The payment window for this appointment has ended")
+        if invoice.cita_inicio is None or now >= invoice.cita_inicio:
+            raise Conflict("The appointment has already started")
+
     def _resume_pending(
         self, invoice: InvoiceRecord, payment: PaymentRecord, reintentar_ahora: bool
     ) -> CheckoutStart | None:
@@ -387,6 +415,8 @@ class BillingService:
         ):
             raise ServiceUnavailable("The paid session does not match the invoice")
         self._store.confirm_payment(payment.id, payment.factura_id, self._clock())
+        if self._after_confirmed is not None and payment.session_id is not None:
+            self._after_confirmed(payment.session_id)
 
     def reconcile_checkout(self, actor: AccessProfile, *, factura_id: str) -> CheckoutStatus:
         """Ask Stripe about the latest attempt of an own invoice and settle it if it was paid.

@@ -121,6 +121,21 @@ class ReferenceView:
 
 
 @dataclass(frozen=True)
+class ReferenceDetailView:
+    """One reference range with its analyte, source and validation date, for the review step."""
+
+    reference: Reference
+    estado: str
+    analito_nombre: str
+    analito_unidad: str | None
+    fuente_codigo: str
+    fuente_nombre: str
+    fuente_organizacion: str | None
+    fuente_url: str | None
+    validado_en: datetime | None
+
+
+@dataclass(frozen=True)
 class ShadowEditView:
     """One physician action on a shadow finding, as stored (S7). Append-only rows."""
 
@@ -189,6 +204,10 @@ class ClinicalStore(Protocol):
         self, analito_id: str | None, estados: tuple[str, ...]
     ) -> list[ReferenceView]:
         """References of the given states, of one analyte or of all when analito_id is None."""
+        ...
+
+    def get_reference(self, reference_id: str) -> ReferenceDetailView | None:
+        """One reference with its analyte and source, or None when it does not exist."""
         ...
 
     def list_rules(self, estados: tuple[str, ...]) -> list[RuleView]:

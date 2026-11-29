@@ -20,6 +20,7 @@ from medicalbooking.modules.clinical.application.ports import (
     UNSET,
     FindingView,
     ProposalView,
+    ReferenceDetailView,
     ReferenceView,
     RuleView,
     ShadowEditView,
@@ -222,6 +223,21 @@ def _reference_row_json(row: ReferenceView) -> dict[str, Any]:
     return {**_reference_json(row.reference), "analito_id": row.analito_id, "estado": row.estado}
 
 
+def _reference_detail_json(detail: ReferenceDetailView) -> dict[str, Any]:
+    return {
+        **_reference_json(detail.reference),
+        "estado": detail.estado,
+        "analito": {"nombre": detail.analito_nombre, "unidad": detail.analito_unidad},
+        "fuente": {
+            "codigo": detail.fuente_codigo,
+            "nombre": detail.fuente_nombre,
+            "organizacion": detail.fuente_organizacion,
+            "url": detail.fuente_url,
+        },
+        "validado_en": None if detail.validado_en is None else detail.validado_en.isoformat(),
+    }
+
+
 def _edit_json(edit: ShadowEditView) -> dict[str, Any]:
     return {
         "id": edit.id,
@@ -314,6 +330,14 @@ def list_knowledge_references() -> tuple[Response, int]:
         estado=request.args.get("estado"),
     )
     return jsonify(items=[_reference_row_json(row) for row in rows]), 200
+
+
+@clinical_bp.get("/knowledge/references/<uuid:reference_id>")
+@authenticated
+def get_reference(reference_id: uuid.UUID) -> tuple[Response, int]:
+    """One reference with its analyte, source and validation date, for the review step."""
+    detail = _knowledge().get_reference(g.actor, str(reference_id))
+    return jsonify(_reference_detail_json(detail)), 200
 
 
 @clinical_bp.post("/knowledge/analytes/<uuid:analyte_id>/references")

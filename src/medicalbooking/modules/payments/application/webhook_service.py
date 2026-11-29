@@ -8,6 +8,7 @@ from typing import Protocol
 
 from medicalbooking.modules.payments.application.ports import WebhookStore
 from medicalbooking.modules.payments.domain.webhook import (
+    CONFIRMADO,
     RefundChange,
     interpret_event,
     interpret_refund_event,
@@ -39,9 +40,11 @@ class StripeWebhookService:
         store: PaymentsEventStore,
         secret: str | None,
         clock: Callable[[], int],
+        after_confirmed: Callable[[str], None] | None = None,
     ) -> None:
         self._store = store
         self._secret = secret
+        self._after_confirmed = after_confirmed
         self._clock = clock
 
     def handle(self, payload: bytes, header: str | None) -> str:
@@ -53,7 +56,13 @@ class StripeWebhookService:
             return self._store.process_refund(
                 event["id"], event["type"], interpret_refund_event(event)
             )
-        return self._store.process(event["id"], event["type"], interpret_event(event))
+        change = interpret_event(event)
+        outcome = self._store.process(event["id"], event["type"], change)
+        if change.target_status == CONFIRMADO and change.session_id and self._after_confirmed:
+            # After the commit: a visit that could not be reactivated is refunded. Redelivered
+            # events request it again, and the refund's own idempotency key makes that a no-op.
+            self._after_confirmed(change.session_id)
+        return outcome
 
 
 def _parse_event(payload: bytes) -> dict:

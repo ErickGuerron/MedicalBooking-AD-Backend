@@ -1,0 +1,134 @@
+[
+  {
+    "verificacion": "Certificado TLS válido",
+    "esperado": "Let's Encrypt, TLS 1.2/1.3",
+    "obtenido": "Let's Encrypt / YE2, TLSv1.3, vence Feb 13 04:28:29 2027 GMT",
+    "cumple": true
+  },
+  {
+    "verificacion": "TLS 1.0/1.1 deshabilitados",
+    "esperado": "rechazado",
+    "obtenido": "{\"TLSv1.0\": \"rechazado\", \"TLSv1.1\": \"rechazado\"}",
+    "cumple": true
+  },
+  {
+    "verificacion": "Puerto 80 solo para la sonda",
+    "esperado": "200 en /health/live",
+    "obtenido": "200",
+    "cumple": true
+  },
+  {
+    "verificacion": "Sin token /api/v1/me",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "Sin token /api/v1/appointments",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "Sin token /api/v1/services",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "Sin token /api/v1/lab/orders",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "Sin token /api/v1/users",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "Sin token /api/v1/admin/reportes/resumen",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "Sin token /api/v1/me/resultados-contingencia",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "Token basura",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "JWT alg=none con rol ADMINISTRADOR",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "JWT HS256 firmado con otra clave",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "Esquema Basic",
+    "esperado": "401",
+    "obtenido": "401",
+    "cumple": true
+  },
+  {
+    "verificacion": "Error en problem+json sin trazas",
+    "esperado": "application/problem+json",
+    "obtenido": "application/problem+json",
+    "cumple": true
+  },
+  {
+    "verificacion": "Cabecera de trazabilidad",
+    "esperado": "X-Correlation-Id presente",
+    "obtenido": "f9d9b0b7…",
+    "cumple": true
+  },
+  {
+    "verificacion": "Banner del servidor oculto",
+    "esperado": "sin versión de Nginx",
+    "obtenido": "nginx",
+    "cumple": true
+  },
+  {
+    "verificacion": "OpenAPI deshabilitado en producción",
+    "esperado": "404",
+    "obtenido": "404",
+    "cumple": true
+  },
+  {
+    "verificacion": "WSDL público",
+    "esperado": "200 text/xml",
+    "obtenido": "200 text/xml; charset=utf-8",
+    "cumple": true
+  },
+  {
+    "verificacion": "SOAP sin token",
+    "esperado": "401 SOAP Fault",
+    "obtenido": "401 True",
+    "cumple": true
+  },
+  {
+    "verificacion": "Límite de inicio de sesión (5/min, ráfaga 5)",
+    "esperado": "429 tras la ráfaga",
+    "obtenido": "[401, 401, 401, 401, 401, 401, 429, 429]",
+    "cumple": true
+  },
+  {
+    "verificacion": "Cabeceras de seguridad HTTP",
+    "esperado": "HSTS, nosniff, X-Frame-Options, CSP",
+    "obtenido": "faltan: strict-transport-security, x-content-type-options, x-frame-options, content-security-policy",
+    "cumple": false
+  }
+]

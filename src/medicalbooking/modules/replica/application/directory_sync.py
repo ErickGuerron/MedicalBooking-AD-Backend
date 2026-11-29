@@ -22,6 +22,9 @@ class DirectorySnapshot:
     #  requiere_orden_medica, servicio_adicional_id)
     servicios: tuple[tuple[str, int | None, str, int, str, str, bool, bool, str | None], ...]
     citas_medico: tuple[tuple[str, str], ...]
+    # (cita id, consultorio id, consultorio nombre, sede id, sede nombre) of every appointment whose
+    # agenda has a consultorio. The place belongs to the agenda, so the directory carries it.
+    citas_lugar: tuple[tuple[str, str, str, str, str], ...] = ()
 
 
 class _Executor(Protocol):
@@ -45,6 +48,10 @@ _INSERT_SERVICIO = (
     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
 )
 _SET_CITA_MEDICO = "UPDATE replica.citas SET medico_id = %s WHERE id = %s"
+_SET_CITA_LUGAR = (
+    "UPDATE replica.citas SET consultorio_id = %s, consultorio_nombre = %s, "
+    "sede_id = %s, sede_nombre = %s WHERE id = %s"
+)
 
 
 def replace_directory(snapshot: DirectorySnapshot, target: DirectoryTarget) -> None:
@@ -60,3 +67,14 @@ def replace_directory(snapshot: DirectorySnapshot, target: DirectoryTarget) -> N
             conn.execute(_INSERT_SERVICIO, servicio)
         for cita_id, medico_id in snapshot.citas_medico:
             conn.execute(_SET_CITA_MEDICO, (medico_id, cita_id))
+        for (
+            cita_id,
+            consultorio_id,
+            consultorio_nombre,
+            sede_id,
+            sede_nombre,
+        ) in snapshot.citas_lugar:
+            conn.execute(
+                _SET_CITA_LUGAR,
+                (consultorio_id, consultorio_nombre, sede_id, sede_nombre, cita_id),
+            )

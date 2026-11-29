@@ -250,3 +250,46 @@ def test_the_analyte_references_route_still_returns_only_validated_ranges(app, e
 
     assert response.status_code == 200
     assert draft not in [i["id"] for i in response.get_json()["items"]]
+
+
+# ---------- review: one reference with its analyte, source and validation date ----------
+
+
+def _get_reference(app, engine, reference_id: str, user_role: str = "MEDICO"):
+    headers = (
+        _token(app, _doctor(engine))
+        if user_role == "MEDICO"
+        else _token(app, _user(engine, user_role))
+    )
+    return app.test_client().get(f"/api/v1/knowledge/references/{reference_id}", headers=headers)
+
+
+def test_a_doctor_reviews_a_draft_with_its_analyte_and_source(app, engine) -> None:
+    reference = _draft(app, engine, _analyte(app, engine, unidad="mg/L"))
+    response = _get_reference(app, engine, reference)
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["id"] == reference
+    assert body["estado"] == "BORRADOR"
+    assert body["analito"]["unidad"] == "mg/L"
+    assert body["fuente"]["nombre"]
+    assert body["validado_en"] is None
+
+
+def test_a_validated_reference_shows_when_it_was_validated(app, engine) -> None:
+    reference = _draft(app, engine, _analyte(app, engine))
+    assert _validate(app, engine, reference) == 200
+
+    body = _get_reference(app, engine, reference).get_json()
+    assert body["estado"] == "VALIDADA"
+    assert body["validado_en"] is not None
+
+
+def test_a_laboratorista_cannot_review_a_reference(app, engine) -> None:
+    reference = _draft(app, engine, _analyte(app, engine))
+    assert _get_reference(app, engine, reference, "LABORATORISTA").status_code == 403
+
+
+def test_an_unknown_reference_is_404(app, engine) -> None:
+    assert _get_reference(app, engine, str(uuid.uuid4())).status_code == 404

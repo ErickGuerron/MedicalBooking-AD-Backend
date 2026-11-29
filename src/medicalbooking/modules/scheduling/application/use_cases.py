@@ -18,14 +18,23 @@ from medicalbooking.modules.scheduling.application.ports import (
     CloseConsultationCommand,
     Consultation,
     ConsultationStatus,
+    MarkNoShowCommand,
+    MarkSampleCommand,
+    NoShowStatus,
     OpenConsultationCommand,
     ReserveCommand,
     ReserveStatus,
+    SampleStatus,
     SchedulingStore,
 )
-from medicalbooking.modules.scheduling.domain.clinic_hours import BRANCH_TZ, franja_of_start
+from medicalbooking.modules.scheduling.domain.clinic_hours import (
+    BRANCH_TZ,
+    SLOT_MINUTES,
+    franja_of_start,
+)
 from medicalbooking.modules.scheduling.domain.policies import (
     CONSULTATION_APPOINTMENT_STATES,
+    NO_SHOW_APPOINTMENT_STATES,
     PERM_BOOK,
     PERM_CANCEL_MEDICO,
     PERM_OPEN_CONSULTATION,
@@ -55,6 +64,9 @@ EXPIRY_BATCH_SIZE = 100
 class BookingResult:
     appointment: Appointment
     replayed: bool
+
+
+ROLE_LABORATORIST = "LABORATORISTA"
 
 
 class SchedulingService:
@@ -91,15 +103,18 @@ class SchedulingService:
         medico_id: str | None = None,
         especialidad_id: int | None = None,
         servicio_id: str | None = None,
+        sede_id: str | None = None,
     ) -> list[AvailableSlot]:
         _require(actor, PERM_BOOK)
         validate_window(start, end)
         # Past slots are never offered, even when the window starts in the past.
-        effective_start = max(start, self._clock())
+        now = self._clock()
+        effective_start = max(start, now)
         if effective_start >= end:
             return []
         # A service offers only the slots of its own window (morning samples, afternoon visits).
         franja = self._store.service_franja(servicio_id) if servicio_id else None
+        duration = self._store.service_duration(servicio_id) if servicio_id else None
         return self._store.list_available(
             effective_start,
             end,
@@ -107,6 +122,9 @@ class SchedulingService:
             MAX_RESULTS,
             especialidad_id=especialidad_id,
             franja=franja,
+            now=now,
+            duracion_min=duration,
+            sede_id=sede_id,
         )
 
     def book(
@@ -135,6 +153,7 @@ class SchedulingService:
         if not self._store.service_is_active(servicio_id):
             raise NotFound("Medical service not found")
         self._check_franja(servicio_id, slot_start)
+        # A service must fit its own window from start to end, not only at its start.
 
         late = self._store.late_cancellations_since(
             actor.user_id,
@@ -267,6 +286,49 @@ class SchedulingService:
         assert outcome.consultation is not None
         return outcome.consultation
 
+    def mark_no_show(self, actor: AccessProfile, appointment_id: str) -> None:
+        """The doctor of the agenda records that the patient did not come. Only once the slot has
+        started: before that the appointment is still the patient's to keep or cancel."""
+        _require(actor, PERM_OPEN_CONSULTATION)
+        status = self._store.mark_no_show(
+            MarkNoShowCommand(
+                actor_user_id=actor.user_id,
+                appointment_id=str(appointment_id),
+                now=self._clock(),
+                allowed_states=NO_SHOW_APPOINTMENT_STATES,
+            )
+        )
+        if status is NoShowStatus.NOT_FOUND_OR_FORBIDDEN:
+            raise Forbidden("Access to this resource is not allowed")
+        if status is NoShowStatus.STATE_NOT_ALLOWED:
+            raise Conflict("The appointment is not confirmed")
+        if status is NoShowStatus.NOT_STARTED:
+            raise Conflict("The appointment has not started yet")
+
+    def mark_sample_outcome(
+        self, actor: AccessProfile, appointment_id: str, *, asistio: bool
+    ) -> None:
+        """The laboratory staff member in charge records whether the patient came to a sample
+        collection of their own day. Samples have no diagnosis: this is attendance only."""
+        if ROLE_LABORATORIST not in actor.roles:
+            raise Forbidden("Access to this resource is not allowed")
+        status = self._store.mark_sample_outcome(
+            MarkSampleCommand(
+                actor_user_id=actor.user_id,
+                appointment_id=str(appointment_id),
+                now=self._clock(),
+                asistio=asistio,
+            )
+        )
+        if status is SampleStatus.NOT_FOUND_OR_FORBIDDEN:
+            raise Forbidden("Access to this resource is not allowed")
+        if status is SampleStatus.STATE_NOT_ALLOWED:
+            raise Conflict("The sample appointment is not confirmed")
+        if status is SampleStatus.NOT_STARTED:
+            raise Conflict("The sample appointment has not started yet")
+        if status is SampleStatus.NOT_TODAY:
+            raise Conflict("Samples are marked on the day they are collected")
+
     def approve_doctor_cancellation(
         self, actor: AccessProfile, appointment_id: str, *, motivo: str | None
     ) -> None:
@@ -304,6 +366,8 @@ class SchedulingService:
             query = self._store.list_patient_appointments
         elif self._store.has_doctor_profile(actor.user_id):
             query = self._store.list_agenda_appointments
+        elif ROLE_LABORATORIST in actor.roles:
+            query = self._store.list_laboratory_appointments
         else:
             raise Forbidden("Access to this resource is not allowed")
         validate_page(limit, offset)
@@ -349,12 +413,19 @@ class SchedulingService:
         )
 
     def _check_franja(self, servicio_id: str, slot_start: datetime) -> None:
-        """Sample collection is booked in the morning window, consultations in the afternoon."""
+        """Sample collection is booked in the morning window, consultations in the afternoon.
+
+        The whole service must fit in that window: its first and its last minute.
+        """
         franja = self._store.service_franja(servicio_id)
         if franja is None:
             return
         start = slot_start if slot_start.tzinfo is not None else slot_start.replace(tzinfo=UTC)
-        if franja_of_start(start.astimezone(BRANCH_TZ).time()) != franja:
+        duration = self._store.service_duration(servicio_id) or SLOT_MINUTES
+        last_minute = start + timedelta(minutes=duration - 1)
+        if franja_of_start(start.astimezone(BRANCH_TZ).time()) != franja or (
+            franja_of_start(last_minute.astimezone(BRANCH_TZ).time()) != franja
+        ):
             raise ValidationFailed("This service cannot be booked at this time of day")
 
     @staticmethod

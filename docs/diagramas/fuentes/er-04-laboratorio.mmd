@@ -1,0 +1,136 @@
+---
+title: "Modelo ER: Laboratorio clínico"
+---
+erDiagram
+    TIPOS_PRUEBA_LABORATORIO {
+        uniqueidentifier id PK
+        varchar_50 codigo UK
+        nvarchar_150 nombre
+        nvarchar_500 descripcion
+        varchar_40 unidad_predeterminada
+        bit activo
+    }
+    ORDENES_LABORATORIO {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        uniqueidentifier medico_id FK
+        uniqueidentifier consulta_id FK
+        datetime2 fecha_orden
+        varchar_20 prioridad
+        varchar_25 estado
+        nvarchar_1000 observaciones
+        timestamp version_fila
+        varchar_20 origen
+        datetime2 confirmada_en
+    }
+    ORDENES_LABORATORIO_DETALLE {
+        uniqueidentifier id PK
+        uniqueidentifier orden_id FK
+        uniqueidentifier tipo_prueba_id FK
+        varchar_25 estado
+        datetime2 fecha_toma_muestra
+        datetime2 fecha_resultado
+        timestamp version_fila
+    }
+    RESULTADOS_LABORATORIO {
+        uniqueidentifier id PK
+        uniqueidentifier detalle_orden_id FK
+        varchar_60 codigo_analito
+        uniqueidentifier analito_id FK
+        nvarchar_150 nombre_analito
+        nvarchar_300 valor_texto
+        decimal_18_6 valor_numerico
+        varchar_40 unidad
+        decimal_18_6 referencia_min
+        decimal_18_6 referencia_max
+        varchar_25 interpretacion
+        uniqueidentifier referencia_aplicada_id FK
+        int referencia_version FK
+        nvarchar_150 metodo_analitico
+        varchar_80 tipo_muestra
+        uniqueidentifier validado_por FK
+        datetime2 validado_en
+        timestamp version_fila
+        varchar_100 contexto_muestra
+        varchar_3 estado_embarazo
+    }
+    RESULTADOS_LABORATORIO_REVISIONES {
+        uniqueidentifier id PK
+        uniqueidentifier resultado_id FK
+        varchar_25 interpretacion_sistema
+        varchar_25 interpretacion_final
+        bit corregida
+        nvarchar_1000 motivo
+        uniqueidentifier revisado_por
+        datetime2 revisado_en
+    }
+    REVISIONES_LABORATORIO {
+        uniqueidentifier id PK
+        uniqueidentifier orden_id FK
+        uniqueidentifier medico_id FK
+        uniqueidentifier cita_id FK
+        varchar_25 estado
+        nvarchar_max conclusion
+        nvarchar_max recomendaciones
+        uniqueidentifier propuesta_id FK
+        datetime2 fecha_revision
+        timestamp version_fila
+    }
+    DOCUMENTOS_CLINICOS {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        uniqueidentifier orden_id FK
+        uniqueidentifier subido_por FK
+        varchar_40 tipo_documento
+        nvarchar_255 nombre_archivo
+        varchar_30 proveedor_storage
+        nvarchar_1000 ruta_storage
+        varchar_100 tipo_mime
+        char_64 hash_sha256
+        bigint tamano_bytes
+        varchar_25 estado
+        varchar_30 clasificacion
+        int version_documento
+        datetime2 creado_en
+    }
+    CITAS {
+        uniqueidentifier id PK
+    }
+    CONOCIMIENTO_ANALITOS {
+        uniqueidentifier id PK
+    }
+    CONOCIMIENTO_REFERENCIAS {
+        uniqueidentifier id PK
+    }
+    CONSULTAS_MEDICAS {
+        uniqueidentifier id PK
+    }
+    MEDICOS {
+        uniqueidentifier id PK
+    }
+    PACIENTES {
+        uniqueidentifier id PK
+    }
+    PROPUESTAS_CLINICAS {
+        uniqueidentifier id PK
+    }
+    USUARIOS {
+        uniqueidentifier id PK
+    }
+    ORDENES_LABORATORIO |o--o{ DOCUMENTOS_CLINICOS : "orden_id"
+    PACIENTES ||--o{ DOCUMENTOS_CLINICOS : "paciente_id"
+    USUARIOS ||--o{ DOCUMENTOS_CLINICOS : "subido_por"
+    CONSULTAS_MEDICAS |o--o{ ORDENES_LABORATORIO : "consulta_id"
+    MEDICOS |o--o{ ORDENES_LABORATORIO : "medico_id"
+    PACIENTES ||--o{ ORDENES_LABORATORIO : "paciente_id"
+    ORDENES_LABORATORIO ||--o{ ORDENES_LABORATORIO_DETALLE : "orden_id"
+    TIPOS_PRUEBA_LABORATORIO ||--o{ ORDENES_LABORATORIO_DETALLE : "tipo_prueba_id"
+    CONOCIMIENTO_ANALITOS |o--o{ RESULTADOS_LABORATORIO : "analito_id"
+    ORDENES_LABORATORIO_DETALLE ||--o{ RESULTADOS_LABORATORIO : "detalle_orden_id"
+    CONOCIMIENTO_REFERENCIAS |o--o{ RESULTADOS_LABORATORIO : "referencia_aplicada_id"
+    USUARIOS |o--o{ RESULTADOS_LABORATORIO : "validado_por"
+    RESULTADOS_LABORATORIO ||--o{ RESULTADOS_LABORATORIO_REVISIONES : "resultado_id"
+    CITAS |o--o{ REVISIONES_LABORATORIO : "cita_id"
+    MEDICOS ||--o{ REVISIONES_LABORATORIO : "medico_id"
+    ORDENES_LABORATORIO ||--o{ REVISIONES_LABORATORIO : "orden_id"
+    PROPUESTAS_CLINICAS |o--o{ REVISIONES_LABORATORIO : "propuesta_id"

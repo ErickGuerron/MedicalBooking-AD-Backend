@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -42,6 +42,10 @@ from medicalbooking.modules.synchronization.infrastructure.repositories import S
 from medicalbooking.shared.infrastructure.database import create_database_engine
 
 logger = logging.getLogger(__name__)
+
+# One run drains the backlog for at most this long, so a per-minute schedule never overlaps
+# with itself.
+RUN_BUDGET = timedelta(seconds=50)
 
 
 def build_handlers(
@@ -91,7 +95,7 @@ def _supabase_connect(settings: Settings) -> Callable[[], Any] | None:
 
 def run(service: OutboxDispatchService) -> int:
     try:
-        report = service.run_cycle()
+        report = service.run_cycle(budget=RUN_BUDGET)
     except Exception as error:
         # Log the error type only: the message may carry connection data.
         logger.error("outbox dispatch failed: %s", type(error).__name__)

@@ -19,6 +19,7 @@ from medicalbooking.modules.history.application.ports import (
     CitaOwnership,
     Entry,
     EventRow,
+    PastConsultation,
     VitalSigns,
 )
 from medicalbooking.modules.history.domain.policies import (
@@ -126,7 +127,8 @@ class SqlHistoryStore:
                 text(
                     "SELECT c.id, c.paciente_id, a.medico_id FROM citas c "
                     "JOIN horarios_disponibles h ON h.id = c.horario_id "
-                    "JOIN agendas a ON a.id = h.agenda_id WHERE c.id = :c"
+                    "JOIN agendas a ON a.id = h.agenda_id "
+                    "WHERE c.id = :c AND a.medico_id IS NOT NULL"
                 ),
                 {"c": guid},
             ).first()
@@ -327,6 +329,38 @@ class SqlHistoryStore:
                 {"p": paciente_id, **params},
             ).all()
         return [self._vitals(row) for row in rows]
+
+    def list_consultations(self, paciente_id: str) -> list[PastConsultation]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT cm.id, cm.cita_id, cm.inicio_atencion, cm.fin_atencion, "
+                    "cm.observaciones, cm.plan_tratamiento, u.nombre, u.apellido, "
+                    "m.registro_profesional "
+                    "FROM consultas_medicas cm "
+                    "JOIN citas c ON c.id = cm.cita_id "
+                    "JOIN horarios_disponibles h ON h.id = c.horario_id "
+                    "JOIN agendas a ON a.id = h.agenda_id "
+                    "JOIN medicos m ON m.id = a.medico_id "
+                    "JOIN usuarios u ON u.id = m.usuario_id "
+                    "WHERE c.paciente_id = :p AND cm.estado = 'CERRADA' "
+                    "ORDER BY cm.inicio_atencion DESC"
+                ),
+                {"p": paciente_id},
+            ).all()
+        return [
+            PastConsultation(
+                id=_canonical(row[0]),
+                cita_id=_canonical(row[1]),
+                inicio_atencion=row[2],
+                fin_atencion=row[3],
+                observaciones=row[4],
+                plan_tratamiento=row[5],
+                medico_nombre=f"{row[6]} {row[7]}".strip(),
+                medico_registro=row[8],
+            )
+            for row in rows
+        ]
 
     def list_events(
         self,

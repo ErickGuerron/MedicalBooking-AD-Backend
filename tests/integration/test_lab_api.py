@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import itertools
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -85,9 +86,15 @@ def _create_order(client, headers, patient_id: str, tests: list[str] | None = No
     )
 
 
+_RELATION_DAYS = itertools.cycle(range(2, 27))
+
+
 def _relate(app, engine, patient_user: str, doctor_user: str) -> None:
-    """Give the patient a cita with this doctor, booked through the API (the relation rule)."""
-    slot = _slot(engine, doctor=doctor_user)
+    """Give the patient a cita with this doctor, booked through the API (the relation rule).
+
+    A doctor holds one slot per start time, so each relation gets its own day.
+    """
+    slot = _slot(engine, days_ahead=next(_RELATION_DAYS), doctor=doctor_user)
     response = _book(
         app.test_client(),
         _token(app, patient_user),

@@ -1,0 +1,2 @@
+{"accion":"ACTUALIZAR_LOINC","nombre":"Colesterol total","codigo_loinc":"2093-3","unidad_canonica":"mg/dL","tipo_valor":"NUMERICO","activo":true}
+{"accion":"ACTUALIZAR_LOINC","nombre":"Triglicéridos","codigo_loinc":"2571-8","unidad_canonica":"mg/dL","tipo_valor":"NUMERICO","activo":true}

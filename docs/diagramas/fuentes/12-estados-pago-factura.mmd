@@ -1,0 +1,19 @@
+stateDiagram-v2
+    state "Pago" as PAGO {
+        [*] --> PENDIENTE: checkout creado
+        PENDIENTE --> CONFIRMADO: checkout.session.completed /<br/>async_payment_succeeded
+        PENDIENTE --> RECHAZADO: async_payment_failed
+        PENDIENTE --> CANCELADO: checkout.session.expired
+        RECHAZADO --> [*]: reintento con un nuevo pago (máx. 5)
+        CONFIRMADO --> [*]
+        CANCELADO --> [*]
+    }
+    state "Factura" as FACT {
+        [*] --> F_PENDIENTE
+        F_PENDIENTE --> PAGADA: pago confirmado
+        F_PENDIENTE --> ANULADA: valor admitido por el CHECK<br/>(sin uso en la versión actual)
+        PAGADA --> REEMBOLSADA: reembolso procesado
+        PAGADA --> [*]
+        REEMBOLSADA --> [*]
+        ANULADA --> [*]
+    }

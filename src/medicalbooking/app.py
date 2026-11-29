@@ -11,7 +11,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from flask import Flask, Response, g, jsonify, request
+from flask import Flask, Response, current_app, g, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from medicalbooking.config import Settings
@@ -65,6 +65,7 @@ from medicalbooking.modules.payments.presentation.routes import (
     payments_bp,
     reconcile_patient_refunds,
     refund_eligibility_for_patient,
+    refund_unusable_visit,
 )
 from medicalbooking.modules.replica.infrastructure.factory import (
     ReplicaConfigError,
@@ -168,6 +169,7 @@ def create_app(
     app.register_blueprint(soap_bp)
     app.register_blueprint(clinical_bp)
     app.extensions["medicalbooking.after_appointment_cancelled"] = auto_refund_after_cancel
+    app.extensions["medicalbooking.after_payment_confirmed"] = refund_unusable_visit
     app.extensions["medicalbooking.before_patient_listing"] = reconcile_patient_refunds
     app.extensions["medicalbooking.refund_eligibility_for_patient"] = refund_eligibility_for_patient
     app.register_blueprint(replica_bp)
@@ -260,7 +262,16 @@ def _build_payments_webhook(settings: Settings, engine: Any) -> StripeWebhookSer
         store=SqlPaymentsStore(engine, clock=lambda: datetime.now(UTC)),
         secret=secret,
         clock=lambda: int(datetime.now(UTC).timestamp()),
+        after_confirmed=_after_payment_confirmed,
     )
+
+
+def _after_payment_confirmed(session_id: str) -> None:
+    """Runs after a payment confirmation has committed: refunds a visit that could not be
+    reactivated. Resolved at call time, so the hook registered by the application applies."""
+    hook = current_app.extensions.get("medicalbooking.after_payment_confirmed")
+    if hook is not None:
+        hook(session_id)
 
 
 def build_billing(settings: Settings, engine: Any) -> BillingService:
@@ -274,6 +285,7 @@ def build_billing(settings: Settings, engine: Any) -> BillingService:
         gateway=gateway,
         clock=lambda: datetime.now(UTC),
         customers=CustomerDirectory(store=SqlStripeCustomerStore(engine), gateway=gateway),
+        after_confirmed=_after_payment_confirmed,
     )
 
 

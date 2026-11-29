@@ -1,0 +1,24 @@
+01-arquitectura-distribuida	Arquitectura distribuida de Medilo
+02-despliegue-azure	Diagrama de despliegue en Microsoft Azure
+03-casos-de-uso	Diagrama de casos de uso de Medilo
+04-arquitectura-hexagonal	Arquitectura interna del backend: monolito modular hexagonal
+05-modulos-backend	Módulos del backend y servicios lógicos
+06-secuencia-reserva-concurrente	Secuencia: dos reservas simultáneas del mismo horario
+07-secuencia-pago-stripe	Secuencia del pago con Stripe (modo de prueba)
+08-flujo-replicacion-outbox	Flujo de replicación con Transactional Outbox
+09-secuencia-contingencia	Secuencia: contingencia de solo lectura ante la caída de Azure SQL
+10-estados-cita	Diagrama de estados de una cita
+11-estados-orden-laboratorio	Diagrama de estados de una orden de laboratorio
+12-estados-pago-factura	Diagramas de estados de pagos y facturas
+13-estados-tratamiento	Diagrama de estados de un tratamiento
+14-estados-entrega-evento	Diagrama de estados de la entrega de un evento (outbox)
+15-flujo-notificaciones	Flujo de notificaciones por correo (Brevo)
+16-secuencia-soap	Secuencia del servicio SOAP de interoperabilidad
+17-pipeline-ci-cd	Integración y despliegue continuos
+18-secuencia-autenticacion	Secuencia de autenticación y autorización
+19-balanceo-tolerancia-fallos	Balanceo de carga y tolerancia a fallos en dos niveles
+20-componentes-flutter	Arquitectura del portal Flutter (Clean Architecture por funcionalidad)
+21-componentes-angular	Arquitectura del sistema Angular (personal)
+22-flujo-punta-a-punta	Flujo de negocio de punta a punta
+23-reconciliacion-watermark	Sincronización por watermark y reconciliación
+24-modelo-replicas	Transformación del modelo entre las tres bases

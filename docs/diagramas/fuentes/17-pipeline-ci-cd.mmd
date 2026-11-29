@@ -1,0 +1,29 @@
+---
+title: "Integración y despliegue continuos"
+---
+flowchart LR
+    DEV["Desarrollador<br/>push / pull request"] --> GH["GitHub<br/>MedicalBooking-AD-Backend"]
+    subgraph CI["GitHub Actions · ci.yml"]
+        L["Ruff<br/>lint y formato"]
+        AU["pip-audit --strict<br/>dependencias"]
+        DC["docker compose config<br/>+ nginx -t"]
+        T["pytest contra SQL Server<br/>cobertura ≥ 90 %"]
+        B["docker build<br/>+ prueba de humo /health/live"]
+        P["publish a Docker Hub<br/>develop-sha / X.Y.Z"]
+        SQ["SonarQube"]
+        L & AU & DC & T --> B --> P
+        T --> SQ
+    end
+    GH --> L & AU & DC & T
+    P --> HUB[("Docker Hub<br/>medicalbooking-backend:X.Y.Z")]
+    subgraph CD["release-deploy.sh (cron cada 5 min en cada VM)"]
+        D1["¿hay X.Y.Z nueva?"]
+        D2["VM1: alembic upgrade head"]
+        D3["recrea replica-a → espera healthy"]
+        D4["recrea replica-b → espera healthy"]
+        D5["falla → revierte a la imagen anterior"]
+        D1 --> D2 --> D3 --> D4
+        D3 -.-> D5
+        D4 -.-> D5
+    end
+    HUB --> D1

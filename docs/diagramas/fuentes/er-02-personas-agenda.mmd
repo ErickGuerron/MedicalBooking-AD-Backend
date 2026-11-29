@@ -1,0 +1,105 @@
+---
+title: "Modelo ER: Personas, sedes y agenda"
+---
+erDiagram
+    PACIENTES {
+        uniqueidentifier id PK
+        uniqueidentifier usuario_id FK,UK
+        varchar_20 tipo_documento
+        varchar_30 numero_documento
+        date fecha_nacimiento
+        varchar_30 sexo_registrado
+        nvarchar_150 contacto_emergencia
+        varchar_25 telefono_emergencia
+        datetime2 creado_en
+        int altitud_residencia_m
+        bit fumador
+        int cigarrillos_dia
+    }
+    MEDICOS {
+        uniqueidentifier id PK
+        uniqueidentifier usuario_id FK,UK
+        varchar_80 registro_profesional UK
+        int duracion_cita_min
+        bit activo
+    }
+    ESPECIALIDADES {
+        int id PK
+        nvarchar_100 nombre UK
+        nvarchar_500 descripcion
+        bit activo
+    }
+    MEDICOS_ESPECIALIDADES {
+        uniqueidentifier medico_id PK,FK
+        int especialidad_id PK,FK
+    }
+    SEDES {
+        uniqueidentifier id PK
+        nvarchar_150 nombre
+        nvarchar_300 direccion
+        varchar_80 zona_horaria
+        bit activo
+    }
+    CONSULTORIOS {
+        uniqueidentifier id PK
+        uniqueidentifier sede_id FK
+        nvarchar_80 nombre
+        bit activo
+    }
+    SERVICIOS_MEDICOS {
+        uniqueidentifier id PK
+        int especialidad_id FK
+        nvarchar_150 nombre
+        int duracion_min
+        decimal_18_2 precio_base
+        char_3 moneda
+        bit activo
+        bit requiere_orden_medica
+        uniqueidentifier servicio_adicional_id FK
+        varchar_10 franja
+    }
+    AGENDAS {
+        uniqueidentifier id PK
+        uniqueidentifier medico_id FK
+        uniqueidentifier consultorio_id FK
+        date fecha_inicio
+        date fecha_fin
+        bit activa
+    }
+    HORARIOS_DISPONIBLES {
+        uniqueidentifier id PK
+        uniqueidentifier agenda_id FK
+        datetime2 inicio_utc
+        datetime2 fin_utc
+        varchar_20 estado
+        timestamp version_fila
+    }
+    HORARIOS_TRABAJO_MEDICO {
+        uniqueidentifier id PK
+        tinyint dia_semana
+        time_0 inicio
+        time_0 fin
+        datetime2 actualizado_en
+        uniqueidentifier version_id FK
+    }
+    HORARIOS_TRABAJO_VERSION {
+        uniqueidentifier id PK
+        uniqueidentifier medico_id FK
+        date vigente_desde
+        datetime2 creado_en
+    }
+    USUARIOS {
+        uniqueidentifier id PK
+    }
+    CONSULTORIOS ||--o{ AGENDAS : "consultorio_id"
+    MEDICOS ||--o{ AGENDAS : "medico_id"
+    SEDES ||--o{ CONSULTORIOS : "sede_id"
+    AGENDAS ||--o{ HORARIOS_DISPONIBLES : "agenda_id"
+    HORARIOS_TRABAJO_VERSION ||--o{ HORARIOS_TRABAJO_MEDICO : "version_id"
+    MEDICOS ||--o{ HORARIOS_TRABAJO_VERSION : "medico_id"
+    USUARIOS ||--o| MEDICOS : "usuario_id"
+    ESPECIALIDADES ||--o{ MEDICOS_ESPECIALIDADES : "especialidad_id"
+    MEDICOS ||--o{ MEDICOS_ESPECIALIDADES : "medico_id"
+    USUARIOS ||--o| PACIENTES : "usuario_id"
+    ESPECIALIDADES |o--o{ SERVICIOS_MEDICOS : "especialidad_id"
+    SERVICIOS_MEDICOS |o--o{ SERVICIOS_MEDICOS : "servicio_adicional_id"

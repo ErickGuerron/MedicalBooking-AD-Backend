@@ -156,7 +156,10 @@ def test_patient_rows_carry_id_estado_utc_times_and_the_doctor(app, engine) -> N
     items = app.test_client().get(PATH, headers=_headers(app, patient)).get_json()["items"]
     item = next(entry for entry in items if entry["id"] == cita)
 
-    assert set(item) == {"id", "estado", "inicio", "fin", "medico"}
+    # The place is additive: the agenda always has a consultorio and its sede.
+    assert set(item) == {"id", "estado", "inicio", "fin", "medico", "consultorio"}
+    assert set(item["consultorio"]) == {"id", "nombre", "sede"}
+    assert set(item["consultorio"]["sede"]) == {"id", "nombre"}
     assert set(item["medico"]) <= {"id", "nombre", "registro_profesional", "telefono"}
     assert item["medico"]["registro_profesional"] == f"REG-{doctor}"
     assert "paciente" not in item
@@ -209,12 +212,14 @@ def test_estado_filter_returns_only_that_state(app, engine) -> None:
     assert all(item["estado"] == "CANCELADA" for item in response.get_json()["items"])
 
 
-def test_laboratory_user_gets_403(app, engine) -> None:
+def test_laboratory_user_lists_only_its_own_samples(app, engine) -> None:
     lab = _user(engine, "LABORATORISTA")
 
     response = app.test_client().get(PATH, headers=_headers(app, lab))
 
-    assert response.status_code == 403
+    # The laboratory has its own agenda of sample collections: a fresh one holds none.
+    assert response.status_code == 200
+    assert response.get_json()["items"] == []
 
 
 @pytest.mark.parametrize(
@@ -311,3 +316,41 @@ def test_candidates_reads_are_audited_ok_and_denials_as_denied(app, engine) -> N
     assert _audit_rows(engine, patient) == [
         ("cita", "listar_revision_cancelacion", "DENEGADO", None, None)
     ]
+
+
+def test_slots_filter_by_sede_and_the_listing_names_the_consultorio(app, engine) -> None:
+    patient = _user(engine, "PACIENTE")
+    _, slot = _agenda(engine)
+    with engine.connect() as conn:
+        sede = conn.execute(
+            text(
+                "SELECT s.id, s.nombre FROM horarios_disponibles h "
+                "JOIN agendas a ON a.id = h.agenda_id "
+                "JOIN consultorios c ON c.id = a.consultorio_id "
+                "JOIN sedes s ON s.id = c.sede_id WHERE h.id = :h"
+            ),
+            {"h": slot},
+        ).one()
+    sede_id = str(uuid.UUID(str(sede.id)))
+    headers = _headers(app, patient)
+    client = app.test_client()
+    window = {
+        "desde": (datetime.now(UTC) + timedelta(days=3)).isoformat(),
+        "hasta": (datetime.now(UTC) + timedelta(days=5)).isoformat(),
+    }
+
+    in_sede = client.get(
+        "/api/v1/availability", query_string={**window, "sede_id": sede_id}, headers=headers
+    ).get_json()["items"]
+    elsewhere = client.get(
+        "/api/v1/availability",
+        query_string={**window, "sede_id": str(uuid.uuid4())},
+        headers=headers,
+    ).get_json()["items"]
+    assert slot in [item["horario_id"] for item in in_sede]
+    assert slot not in [item["horario_id"] for item in elsewhere]
+
+    mine = _book(app, headers, slot, _service(engine))
+    rows = client.get(PATH, headers=headers).get_json()["items"]
+    row = next(item for item in rows if item["id"] == mine)
+    assert row["consultorio"]["sede"] == {"id": sede_id, "nombre": sede.nombre}

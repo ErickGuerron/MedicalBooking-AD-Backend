@@ -1,0 +1,28 @@
+sequenceDiagram
+    autonumber
+    participant C as Cliente SOAP independiente
+    participant API as /soap/laboratory
+    participant ID as Validación JWT
+    participant X as defusedxml
+    participant L as LaboratoryService
+    C->>API: GET /soap/laboratory?wsdl
+    API-->>C: WSDL (LaboratoryService, LaboratoryPort, soap:address)
+    C->>C: lee la operación y la dirección del WSDL
+    C->>API: POST sobre SOAP GetLaboratoryResultStatus(orderId) + Bearer
+    API->>ID: valida el token
+    alt sin token o inválido
+        API-->>C: 401 SOAP Fault «Authentication required»
+    else token válido
+        API->>X: interpreta el XML (rechaza DOCTYPE y entidades)
+        alt XML malicioso o mal formado
+            API-->>C: 400 SOAP Fault «Malformed SOAP request»
+        else XML válido
+            API->>L: estado de la orden con reglas de pertenencia
+            alt orden propia
+                L-->>API: estado y fecha
+                API-->>C: 200 GetLaboratoryResultStatusResponse(orderId, status, timestamp)
+            else orden ajena o inexistente
+                API-->>C: 403 SOAP Fault «Order not available for this account»
+            end
+        end
+    end

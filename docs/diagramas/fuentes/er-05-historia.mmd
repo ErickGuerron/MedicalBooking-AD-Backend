@@ -1,0 +1,162 @@
+---
+title: "Modelo ER: Historia clínica"
+---
+erDiagram
+    HISTORIA_ALERGIAS {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        nvarchar_150 sustancia
+        varchar_20 categoria
+        nvarchar_300 reaccion
+        varchar_15 severidad
+        varchar_10 estado
+        varchar_20 origen
+        bit verificada
+        uniqueidentifier verificada_por FK
+        datetime2 verificada_en
+        uniqueidentifier registrada_por FK
+        datetime2 registrada_en
+        datetime2 actualizada_en
+        varchar_40 sustancia_codigo FK
+    }
+    HISTORIA_ANTECEDENTES {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        varchar_12 tipo
+        nvarchar_500 descripcion
+        nvarchar_50 parentesco
+        varchar_20 cie11 FK
+        varchar_10 estado
+        varchar_20 origen
+        bit verificada
+        uniqueidentifier verificada_por FK
+        datetime2 verificada_en
+        uniqueidentifier registrada_por FK
+        datetime2 registrada_en
+        datetime2 actualizada_en
+    }
+    HISTORIA_MEDICACION {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        nvarchar_150 medicamento
+        nvarchar_80 dosis
+        nvarchar_80 frecuencia
+        date inicio
+        varchar_12 estado
+        varchar_20 origen
+        bit verificada
+        uniqueidentifier verificada_por FK
+        datetime2 verificada_en
+        uniqueidentifier registrada_por FK
+        datetime2 registrada_en
+        datetime2 actualizada_en
+    }
+    HISTORIA_PROBLEMAS {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        nvarchar_300 descripcion
+        varchar_20 cie11 FK
+        date inicio
+        varchar_10 estado
+        varchar_20 origen
+        bit verificada
+        uniqueidentifier verificada_por FK
+        datetime2 verificada_en
+        uniqueidentifier registrada_por FK
+        datetime2 registrada_en
+        datetime2 actualizada_en
+    }
+    HISTORIA_VACUNAS {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        nvarchar_120 vacuna
+        tinyint dosis_numero
+        date fecha
+        nvarchar_40 lote
+        varchar_10 estado
+        varchar_20 origen
+        bit verificada
+        uniqueidentifier verificada_por FK
+        datetime2 verificada_en
+        uniqueidentifier registrada_por FK
+        datetime2 registrada_en
+        varchar_40 vacuna_codigo FK
+    }
+    HISTORIA_SIGNOS_VITALES {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        uniqueidentifier cita_id FK
+        uniqueidentifier corrige_a FK
+        nvarchar_500 motivo_correccion
+        decimal_5_1 peso_kg
+        decimal_5_1 talla_cm
+        smallint pa_sistolica
+        smallint pa_diastolica
+        smallint frecuencia_cardiaca
+        decimal_4_1 temperatura_c
+        smallint saturacion
+        uniqueidentifier registrada_por FK
+        datetime2 registrada_en
+    }
+    HISTORIA_EVENTOS {
+        bigint id PK
+        uniqueidentifier paciente_id FK
+        varchar_40 entidad
+        uniqueidentifier entidad_id
+        varchar_20 accion
+        uniqueidentifier actor_usuario_id FK
+        nvarchar_500 motivo
+        nvarchar_max antes
+        nvarchar_max despues
+        datetime2 ocurrido_en
+    }
+    CATALOGO_CIE11 {
+        varchar_20 codigo PK
+        nvarchar_300 titulo
+        bit activo
+    }
+    CATALOGO_VACUNAS {
+        varchar_40 codigo PK
+        nvarchar_120 nombre
+        bit activo
+    }
+    CATALOGO_SUSTANCIAS_ALERGIA {
+        varchar_40 codigo PK
+        nvarchar_150 nombre
+        varchar_20 categoria
+        bit activo
+    }
+    CITAS {
+        uniqueidentifier id PK
+    }
+    PACIENTES {
+        uniqueidentifier id PK
+    }
+    USUARIOS {
+        uniqueidentifier id PK
+    }
+    PACIENTES ||--o{ HISTORIA_ALERGIAS : "paciente_id"
+    USUARIOS ||--o{ HISTORIA_ALERGIAS : "registrada_por"
+    CATALOGO_SUSTANCIAS_ALERGIA |o--o{ HISTORIA_ALERGIAS : "sustancia_codigo"
+    USUARIOS |o--o{ HISTORIA_ALERGIAS : "verificada_por"
+    CATALOGO_CIE11 |o--o{ HISTORIA_ANTECEDENTES : "cie11"
+    PACIENTES ||--o{ HISTORIA_ANTECEDENTES : "paciente_id"
+    USUARIOS ||--o{ HISTORIA_ANTECEDENTES : "registrada_por"
+    USUARIOS |o--o{ HISTORIA_ANTECEDENTES : "verificada_por"
+    USUARIOS ||--o{ HISTORIA_EVENTOS : "actor_usuario_id"
+    PACIENTES ||--o{ HISTORIA_EVENTOS : "paciente_id"
+    PACIENTES ||--o{ HISTORIA_MEDICACION : "paciente_id"
+    USUARIOS ||--o{ HISTORIA_MEDICACION : "registrada_por"
+    USUARIOS |o--o{ HISTORIA_MEDICACION : "verificada_por"
+    CATALOGO_CIE11 |o--o{ HISTORIA_PROBLEMAS : "cie11"
+    PACIENTES ||--o{ HISTORIA_PROBLEMAS : "paciente_id"
+    USUARIOS ||--o{ HISTORIA_PROBLEMAS : "registrada_por"
+    USUARIOS |o--o{ HISTORIA_PROBLEMAS : "verificada_por"
+    CITAS ||--o{ HISTORIA_SIGNOS_VITALES : "cita_id"
+    HISTORIA_SIGNOS_VITALES |o--o{ HISTORIA_SIGNOS_VITALES : "corrige_a"
+    PACIENTES ||--o{ HISTORIA_SIGNOS_VITALES : "paciente_id"
+    USUARIOS ||--o{ HISTORIA_SIGNOS_VITALES : "registrada_por"
+    CATALOGO_VACUNAS |o--o{ HISTORIA_VACUNAS : "vacuna_codigo"
+    PACIENTES ||--o{ HISTORIA_VACUNAS : "paciente_id"
+    USUARIOS ||--o{ HISTORIA_VACUNAS : "registrada_por"
+    USUARIOS |o--o{ HISTORIA_VACUNAS : "verificada_por"

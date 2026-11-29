@@ -19,6 +19,11 @@ class AvailableSlot:
     fin_utc: datetime
     # Public name of the doctor; None when the adapter does not know it.
     medico_nombre: str | None = None
+    # Where the slot is attended: the agenda's consultorio and its sede. None when unknown.
+    consultorio_id: str | None = None
+    consultorio_nombre: str | None = None
+    sede_id: str | None = None
+    sede_nombre: str | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,11 @@ class AppointmentSummary:
     medico_registro: str | None = None
     medico_telefono: str | None = None
     tiene_aprobacion: bool = False
+    # Where the appointment is attended. None on listings that do not select it.
+    consultorio_id: str | None = None
+    consultorio_nombre: str | None = None
+    sede_id: str | None = None
+    sede_nombre: str | None = None
     # The patient's own listing: the confirmed payment to refund,
     # and the state of the newest refund.
     pago_id: str | None = None
@@ -151,6 +161,39 @@ class ConsultationOutcome:
     consultation: Consultation | None
 
 
+@dataclass(frozen=True)
+class MarkNoShowCommand:
+    actor_user_id: str
+    appointment_id: str
+    now: datetime
+    allowed_states: frozenset[str]
+
+
+@dataclass(frozen=True)
+class MarkSampleCommand:
+    """The laboratory staff member in charge of the day records one sample collection."""
+
+    actor_user_id: str
+    appointment_id: str
+    now: datetime
+    asistio: bool
+
+
+class SampleStatus(Enum):
+    MARKED = "marked"
+    NOT_FOUND_OR_FORBIDDEN = "not_found_or_forbidden"
+    STATE_NOT_ALLOWED = "state_not_allowed"
+    NOT_STARTED = "not_started"
+    NOT_TODAY = "not_today"
+
+
+class NoShowStatus(Enum):
+    MARKED = "marked"
+    NOT_FOUND_OR_FORBIDDEN = "not_found_or_forbidden"
+    STATE_NOT_ALLOWED = "state_not_allowed"
+    NOT_STARTED = "not_started"
+
+
 class ApprovalStatus(Enum):
     APPROVED = "approved"
     NOT_FOUND = "not_found"
@@ -180,6 +223,9 @@ class SedeDetail:
     direccion: str | None
     activo: bool
     consultorios: tuple[ConsultorioDetail, ...]
+    # Optional map position. Both are set or both are None; a sede without them is not placed.
+    latitud: float | None = None
+    longitud: float | None = None
 
 
 @dataclass(frozen=True)
@@ -214,10 +260,23 @@ class OfficeStore(Protocol):
 
     def get_sede(self, sede_id: str) -> SedeDetail | None: ...
 
-    def insert_sede(self, sede_id: str, nombre: str, direccion: str | None) -> None: ...
+    def insert_sede(
+        self,
+        sede_id: str,
+        nombre: str,
+        direccion: str | None,
+        latitud: float | None,
+        longitud: float | None,
+    ) -> None: ...
 
     def update_sede(
-        self, sede_id: str, nombre: str, direccion: str | None, activo: bool
+        self,
+        sede_id: str,
+        nombre: str,
+        direccion: str | None,
+        activo: bool,
+        latitud: float | None,
+        longitud: float | None,
     ) -> None: ...
 
     def get_consultorio(self, consultorio_id: str) -> ConsultorioOwned | None: ...
@@ -247,7 +306,28 @@ class SchedulingStore(Protocol):
     def replace_work_blocks(
         self, medico_id: str, blocks: list[WorkBlock], effective_from: date, now: datetime
     ) -> None:
-        """Set the hours from `effective_from` on. A later change for the same day replaces it."""
+        """Set the hours from `effective_from` on. A later change for the same day replaces it,
+        and un-confirms that week."""
+        ...
+
+    def week_confirmed(self, medico_id: str, semana: date) -> bool:
+        """Whether the administrator generated the slots of that week."""
+        ...
+
+    def confirm_week(self, medico_id: str, semana: date, now: datetime) -> None: ...
+
+    def unconfirm_week(self, medico_id: str, semana: date, now: datetime) -> None: ...
+
+    def version_starts_on(self, medico_id: str, day: date) -> bool:
+        """Whether hours were declared with effect from exactly that day."""
+        ...
+
+    def slot_starts_with_history(self, medico_id: str, since: datetime) -> set[datetime]:
+        """UTC starts from `since` on that have an appointment record, in any state."""
+        ...
+
+    def delete_slots(self, medico_id: str, starts: list[datetime]) -> None:
+        """Remove the doctor's slots at these UTC starts, only those with no appointment record."""
         ...
 
     def consultorio_is_active(self, consultorio_id: str) -> bool: ...
@@ -263,7 +343,36 @@ class SchedulingStore(Protocol):
         """Create the slots that do not exist yet: (created, already there)."""
         ...
 
+    def insert_laboratory_slots(
+        self,
+        laboratorista_id: str,
+        consultorio_id: str,
+        desde: date,
+        hasta: date,
+        slots: list[tuple[datetime, datetime]],
+    ) -> tuple[int, int] | None:
+        """Like insert_generated_slots, for the laboratory staff member in charge of the week.
+
+        None, writing nothing, when another one already holds any of these starts."""
+        ...
+
+    def laboratory_starts_taken(
+        self, laboratorista_id: str, starts: list[datetime]
+    ) -> set[datetime]:
+        """Which of these UTC starts another laboratory staff member already holds."""
+        ...
+
+    def laboratorist_exists(self, usuario_id: str) -> bool:
+        """Whether the user holds the LABORATORISTA role."""
+        ...
+
+    def list_laboratorists(self) -> list[tuple[str, str]]:
+        """Active laboratory staff members as (usuario id, full name)."""
+        ...
+
     def service_franja(self, servicio_id: str) -> str | None: ...
+
+    def service_duration(self, servicio_id: str) -> int | None: ...
 
     def list_available(
         self,
@@ -273,7 +382,14 @@ class SchedulingStore(Protocol):
         limit: int,
         especialidad_id: int | None = None,
         franja: str | None = None,
-    ) -> list[AvailableSlot]: ...
+        now: datetime | None = None,
+        duracion_min: int | None = None,
+        sede_id: str | None = None,
+    ) -> list[AvailableSlot]:
+        """Free slots in the window. With `now`, a slot whose pending hold ended by `now` also
+        counts as free; booking it releases that hold first. With `sede_id`, only the slots whose
+        agenda's consultorio belongs to that sede."""
+        ...
 
     def find_slot(self, horario_id: str) -> datetime | None:
         """Return the slot start (timezone-aware UTC), or None when it does not exist."""
@@ -296,6 +412,12 @@ class SchedulingStore(Protocol):
         self, patient_user_id: str, estado: str | None, limit: int, offset: int
     ) -> list[AppointmentSummary]:
         """One page of the patient's own appointments, ordered by slot start then id."""
+        ...
+
+    def list_laboratory_appointments(
+        self, user_id: str, estado: str | None, limit: int, offset: int
+    ) -> list[AppointmentSummary]:
+        """The sample collections of the laboratory staff member's own agenda."""
         ...
 
     def list_agenda_appointments(
@@ -321,6 +443,14 @@ class SchedulingStore(Protocol):
 
     def open_consultation(self, command: OpenConsultationCommand) -> ConsultationOutcome:
         """Open (once) the consultation of an appointment of the actor's own agenda."""
+        ...
+
+    def mark_no_show(self, command: MarkNoShowCommand) -> NoShowStatus:
+        """Set NO_ASISTIO on an appointment of the doctor's agenda, once its slot has started."""
+        ...
+
+    def mark_sample_outcome(self, command: MarkSampleCommand) -> SampleStatus:
+        """Attended (COMPLETADA) or not (NO_ASISTIO) for a sample of the laboratory's own day."""
         ...
 
     def close_consultation(self, command: CloseConsultationCommand) -> ConsultationOutcome:

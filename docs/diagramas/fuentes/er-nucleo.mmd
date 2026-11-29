@@ -1,0 +1,193 @@
+---
+title: "Modelo ER del núcleo transaccional (entidades exigidas)"
+---
+erDiagram
+    USUARIOS {
+        uniqueidentifier id PK
+        varchar_128 auth_provider_id
+        varchar_255 email UK
+        varchar_25 telefono
+        nvarchar_100 nombre
+        nvarchar_100 apellido
+        varchar_20 estado
+        datetime2 email_verificado_en
+        datetime2 bloqueado_hasta
+        datetime2 creado_en
+        datetime2 actualizado_en
+        timestamp version_fila
+    }
+    ROLES {
+        int id PK
+        varchar_40 nombre UK
+    }
+    USUARIOS_ROLES {
+        uniqueidentifier usuario_id PK,FK
+        int rol_id PK,FK
+    }
+    PACIENTES {
+        uniqueidentifier id PK
+        uniqueidentifier usuario_id FK,UK
+        varchar_20 tipo_documento
+        varchar_30 numero_documento
+        date fecha_nacimiento
+        varchar_30 sexo_registrado
+        nvarchar_150 contacto_emergencia
+        varchar_25 telefono_emergencia
+        datetime2 creado_en
+        int altitud_residencia_m
+        bit fumador
+        int cigarrillos_dia
+    }
+    MEDICOS {
+        uniqueidentifier id PK
+        uniqueidentifier usuario_id FK,UK
+        varchar_80 registro_profesional UK
+        int duracion_cita_min
+        bit activo
+    }
+    ESPECIALIDADES {
+        int id PK
+        nvarchar_100 nombre UK
+        nvarchar_500 descripcion
+        bit activo
+    }
+    SERVICIOS_MEDICOS {
+        uniqueidentifier id PK
+        int especialidad_id FK
+        nvarchar_150 nombre
+        int duracion_min
+        decimal_18_2 precio_base
+        char_3 moneda
+        bit activo
+        bit requiere_orden_medica
+        uniqueidentifier servicio_adicional_id FK
+        varchar_10 franja
+    }
+    AGENDAS {
+        uniqueidentifier id PK
+        uniqueidentifier medico_id FK
+        uniqueidentifier consultorio_id FK
+        date fecha_inicio
+        date fecha_fin
+        bit activa
+    }
+    HORARIOS_DISPONIBLES {
+        uniqueidentifier id PK
+        uniqueidentifier agenda_id FK
+        datetime2 inicio_utc
+        datetime2 fin_utc
+        varchar_20 estado
+        timestamp version_fila
+    }
+    CITAS {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        uniqueidentifier horario_id FK
+        uniqueidentifier servicio_id FK
+        varchar_25 estado
+        nvarchar_500 motivo
+        datetime2 reservada_en
+        datetime2 confirmada_en
+        datetime2 cancelada_en
+        datetime2 expiracion_reserva
+        varchar_100 clave_idempotencia UK
+        timestamp version_fila
+        varchar_40 motivo_cancelacion_codigo
+        nvarchar_1500 motivo_cancelacion_texto
+        varchar_40 reembolso_automatico
+    }
+    ORDENES_LABORATORIO {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        uniqueidentifier medico_id FK
+        uniqueidentifier consulta_id FK
+        datetime2 fecha_orden
+        varchar_20 prioridad
+        varchar_25 estado
+        nvarchar_1000 observaciones
+        timestamp version_fila
+        varchar_20 origen
+        datetime2 confirmada_en
+    }
+    RESULTADOS_LABORATORIO {
+        uniqueidentifier id PK
+        uniqueidentifier detalle_orden_id FK
+        varchar_60 codigo_analito
+        uniqueidentifier analito_id FK
+        nvarchar_150 nombre_analito
+        nvarchar_300 valor_texto
+        decimal_18_6 valor_numerico
+        varchar_40 unidad
+        decimal_18_6 referencia_min
+        decimal_18_6 referencia_max
+        varchar_25 interpretacion
+        uniqueidentifier referencia_aplicada_id FK
+        int referencia_version FK
+        nvarchar_150 metodo_analitico
+        varchar_80 tipo_muestra
+        uniqueidentifier validado_por FK
+        datetime2 validado_en
+        timestamp version_fila
+        varchar_100 contexto_muestra
+        varchar_3 estado_embarazo
+    }
+    TRATAMIENTOS {
+        uniqueidentifier id PK
+        uniqueidentifier cita_id FK
+        nvarchar_1000 descripcion
+        varchar_20 estado
+        date fecha_inicio
+        date fecha_fin
+        datetime2 creado_en
+        datetime2 actualizado_en
+    }
+    FACTURAS {
+        uniqueidentifier id PK
+        uniqueidentifier paciente_id FK
+        uniqueidentifier cita_id FK
+        varchar_50 numero_factura
+        decimal_18_2 subtotal
+        decimal_18_2 impuestos
+        decimal_18_2 total
+        char_3 moneda
+        varchar_25 estado
+        datetime2 emitida_en
+        datetime2 creada_en
+        timestamp version_fila
+    }
+    PAGOS {
+        uniqueidentifier id PK
+        uniqueidentifier factura_id FK
+        varchar_25 proveedor
+        varchar_255 stripe_payment_intent_id
+        varchar_255 stripe_checkout_session_id
+        varchar_100 clave_idempotencia UK
+        decimal_18_2 monto
+        char_3 moneda
+        varchar_25 estado
+        datetime2 creado_en
+        datetime2 pagado_en
+        timestamp version_fila
+        int reintentos_realizados
+        bit reintentos_agotados
+        varchar_100 ultimo_error_codigo
+        datetime2 proximo_reintento_en
+    }
+    MEDICOS ||--o{ AGENDAS : "medico_id"
+    HORARIOS_DISPONIBLES ||--o{ CITAS : "horario_id"
+    PACIENTES ||--o{ CITAS : "paciente_id"
+    SERVICIOS_MEDICOS ||--o{ CITAS : "servicio_id"
+    CITAS |o--o{ FACTURAS : "cita_id"
+    PACIENTES ||--o{ FACTURAS : "paciente_id"
+    AGENDAS ||--o{ HORARIOS_DISPONIBLES : "agenda_id"
+    USUARIOS ||--o| MEDICOS : "usuario_id"
+    MEDICOS |o--o{ ORDENES_LABORATORIO : "medico_id"
+    PACIENTES ||--o{ ORDENES_LABORATORIO : "paciente_id"
+    USUARIOS ||--o| PACIENTES : "usuario_id"
+    FACTURAS ||--o{ PAGOS : "factura_id"
+    USUARIOS |o--o{ RESULTADOS_LABORATORIO : "validado_por"
+    ESPECIALIDADES |o--o{ SERVICIOS_MEDICOS : "especialidad_id"
+    SERVICIOS_MEDICOS |o--o{ SERVICIOS_MEDICOS : "servicio_adicional_id"
+    CITAS ||--o{ TRATAMIENTOS : "cita_id"
+    ROLES ||--o{ USUARIOS_ROLES : "rol_id"
+    USUARIOS ||--o{ USUARIOS_ROLES : "usuario_id"

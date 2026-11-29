@@ -11,7 +11,10 @@ from flask import Blueprint, Response, current_app, g, jsonify, request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from medicalbooking.modules.identity.application.ports import UserSummary
-from medicalbooking.modules.identity.application.use_cases import ACTIVE, IdentityService
+from medicalbooking.modules.identity.application.use_cases import (
+    ACTIVE,
+    IdentityService,
+)
 from medicalbooking.modules.identity.domain.policies import DEFAULT_PAGE_SIZE
 from medicalbooking.shared.domain.errors import Unauthenticated, ValidationFailed
 
@@ -35,6 +38,15 @@ class CreateUserRequest(BaseModel):
     roles: list[str] = Field(min_length=1, max_length=4)
     # Required when roles includes MEDICO; ignored for other roles.
     registro_profesional: str | None = Field(default=None, max_length=80)
+
+
+class UpdateUserRequest(CreateUserRequest):
+    pass
+
+
+class UserStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    activo: bool
 
 
 def _service() -> IdentityService:
@@ -93,7 +105,7 @@ def login() -> tuple[Response, int]:
     return (
         jsonify(
             access_token=issued.access_token,
-            token_type="Bearer",  # noqa: S106 - OAuth token type name, not a password
+            token_type="Bearer",  # noqa: S106 -- OAuth token type, not a secret
             expires_in=issued.expires_in,
         ),
         200,
@@ -264,3 +276,26 @@ def list_users() -> tuple[Response, int]:
         offset=_int_query("offset", 0),
     )
     return jsonify(items=[_user_json(user) for user in users]), 200
+
+
+@identity_bp.put("/users/<uuid:user_id>")
+@authenticated
+def update_user(user_id: Any) -> tuple[Response, int]:
+    body = _parse(UpdateUserRequest)
+    user = _service().update_user(
+        g.actor,
+        str(user_id),
+        email=body.email,
+        first_name=body.first_name,
+        last_name=body.last_name,
+        roles=body.roles,
+        professional_registration=body.registro_profesional,
+    )
+    return jsonify(_user_json(user)), 200
+
+
+@identity_bp.patch("/users/<uuid:user_id>/status")
+@authenticated
+def set_user_status(user_id: Any) -> tuple[Response, int]:
+    body = _parse(UserStatusRequest)
+    return jsonify(_user_json(_service().set_user_active(g.actor, str(user_id), body.activo))), 200

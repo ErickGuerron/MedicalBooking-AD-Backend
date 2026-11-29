@@ -1,36 +1,38 @@
 """Clinic hours and the two windows of the day.
 
-Sample collection happens in the morning, until 10:00; medical consultations in the afternoon.
+Sample collection happens in the morning, until 12:00; medical consultations in the afternoon.
 A slot belongs to exactly one window, and a service can only be booked into the window it
 belongs to. Branch time is UTC-5 with no daylight saving, as in the rest of the scheduling code.
 """
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
+from typing import Any
 
 from medicalbooking.shared.domain.errors import ValidationFailed
 
 BRANCH_TZ = timezone(timedelta(hours=-5))
 
-# ASSUMPTION: opening and closing are the hours the seed has always used. Confirm with the clinic.
+# The doctor sets any hours inside the clinic day, which ends at 22:00. No daily block limit.
 CLINIC_OPENS = time(8, 0)
-CLINIC_CLOSES = time(17, 0)
+CLINIC_CLOSES = time(22, 0)
 
 # Franja names are the values stored in servicios_medicos.franja.
-MANANA = "MANANA"  # sample collection: slots that start from 08:00 and end by 10:00
-TARDE = "TARDE"  # consultations: slots that start from 12:00 and end by 17:00 (ASSUMPTION)
+MANANA = "MANANA"  # sample collection: from 08:00 until noon
+TARDE = "TARDE"  # consultations: from noon until 22:00
 FRANJAS: dict[str, tuple[time, time]] = {
-    MANANA: (time(8, 0), time(10, 0)),
-    TARDE: (time(12, 0), time(17, 0)),
+    MANANA: (time(8, 0), time(12, 0)),
+    TARDE: (time(12, 0), time(22, 0)),
 }
 
 WORK_STEP_MINUTES = 15
-# Every appointment is one hour: the clinic plans a week as one-hour slots.
-SLOT_MINUTES = 60
-MAX_BLOCKS_PER_DAY = 4
+# The grid: slots are 15 minutes. A service takes its own duracion_min (consultation: 60 minutes,
+# so four consecutive slots); the slot is the unit of the grid, not of the appointment.
+SLOT_MINUTES = 15
 
 
 @dataclass(frozen=True)
@@ -64,8 +66,6 @@ def validate_work_blocks(blocks: Sequence[WorkBlock]) -> None:
             raise ValidationFailed("Work hours must start and end on a 15-minute step")
         per_day.setdefault(block.dia_semana, []).append(block)
     for day_blocks in per_day.values():
-        if len(day_blocks) > MAX_BLOCKS_PER_DAY:
-            raise ValidationFailed("A day can have at most four work blocks")
         ordered = sorted(day_blocks, key=lambda b: b.inicio)
         for earlier, later in zip(ordered, ordered[1:], strict=False):
             if later.inicio < earlier.fin:
@@ -113,4 +113,46 @@ def declared_hours_payload(
             }
             for block in ordered
         ],
+    }
+
+
+def _canonical_uuid(value: object) -> str:
+    """Lowercase canonical UUID text, the form the replicas key on."""
+    return str(uuid.UUID(str(value)))
+
+
+def confirmed_week_payload(
+    medico_id: object,
+    semana: date,
+    confirmado_en: datetime,
+    horarios: Sequence[tuple[object, datetime, datetime]],
+) -> dict[str, Any]:
+    """The replica's view of one confirmed week: its slots (UTC) in start order.
+
+    The week is replaced as a whole, so the payload carries every slot the doctor has in it.
+    """
+    return {
+        "horario_semana": {
+            "medico_id": _canonical_uuid(medico_id),
+            "semana": semana.isoformat(),
+            "confirmado_en": confirmado_en.isoformat(),
+            "horarios": [
+                {
+                    "id": _canonical_uuid(slot_id),
+                    "inicio": inicio.isoformat(),
+                    "fin": fin.isoformat(),
+                }
+                for slot_id, inicio, fin in sorted(horarios, key=lambda slot: slot[1])
+            ],
+        }
+    }
+
+
+def retired_week_payload(medico_id: object, semana: date) -> dict[str, Any]:
+    """A week that is no longer confirmed: the replica removes it."""
+    return {
+        "horario_semana": {
+            "medico_id": _canonical_uuid(medico_id),
+            "semana": semana.isoformat(),
+        }
     }

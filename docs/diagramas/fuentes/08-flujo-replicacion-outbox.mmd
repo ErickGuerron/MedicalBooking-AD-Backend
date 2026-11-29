@@ -1,0 +1,27 @@
+---
+title: "Flujo de replicación con Transactional Outbox"
+---
+flowchart LR
+    subgraph TX["Una sola transacción en Azure SQL"]
+        BIZ["Cambio de negocio<br/>(cita, pago, orden, tratamiento)"]
+        OBX["INSERT eventos_outbox<br/>(tipo, agregado, versión, payload JSON)"]
+        BIZ --> OBX
+    end
+    subgraph DSP["Despachador (cron cada minuto, VM1 y VM2)"]
+        M["1 · Materializar<br/>entregas_eventos por destino"]
+        A["2 · Arrendar<br/>UPDLOCK, READPAST,<br/>bloqueado_hasta = ahora + 5 min"]
+        O["3 · Respetar orden<br/>por agregado y destino"]
+        E["4 · Entregar fuera<br/>de la transacción"]
+        F["5 · Completar si el<br/>arriendo sigue vigente"]
+        M --> A --> O --> E --> F
+    end
+    OBX --> M
+    E --> SUPA[("Supabase<br/>UPSERT/DELETE en esquema replica<br/>replica.eventos_procesados")]
+    E --> MONGO[("MongoDB Atlas<br/>documento versionado _v<br/>eventos_procesados")]
+    E --> NOTIF["Destino NOTIFICACIONES<br/>→ cola de correos → Brevo"]
+    F -- "éxito" --> OK["ENTREGADO"]
+    F -- "error transitorio" --> RT["ERROR_TEMPORAL<br/>backoff 1, 2, 4, 8, 16, 32 min"]
+    F -- "error permanente o 10.º intento" --> KO["ERROR_PERMANENTE<br/>visible para el operador"]
+    RT --> A
+    WM["sync_external_writes (15 min)<br/>rowversion > watermark"] --> OBX
+    REC["reconcile_replicas (15 min)<br/>divergencias y tombstones"] --> OBX

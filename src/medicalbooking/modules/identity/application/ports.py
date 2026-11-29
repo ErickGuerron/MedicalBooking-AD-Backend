@@ -131,6 +131,19 @@ class UserDirectory(Protocol):
 
     def create_user(self, new_user: NewUser) -> None: ...
 
+    def update_user(
+        self,
+        actor_id: str,
+        user_id: str,
+        email: str,
+        first_name: str,
+        last_name: str,
+        roles: tuple[str, ...],
+        registration: str | None,
+    ) -> None: ...
+
+    def set_user_active(self, actor_id: str, user_id: str, active: bool) -> None: ...
+
     def find_user(self, user_id: str) -> UserSummary | None:
         """One account's name, email, status and roles. Never reads credentials."""
         ...

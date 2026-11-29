@@ -1,0 +1,9 @@
+# Superposición SOLO para los experimentos de capacidad (pruebas 1, 2, 3b y 4).
+# Cambia la configuración del balanceador local por una sin limitación de tasa, porque todo el
+# tráfico de prueba sale de una sola IP y el límite de 20 req/s por cliente enmascararía la capacidad.
+# Uso: $env:EXP_NGINX_CONF="nginx-4-replicas.conf"
+#      docker compose -f compose.yaml -f scripts/experiments/compose.experiment.yaml up -d balancer
+services:
+  balancer:
+    volumes: !override
+      - ./scripts/experiments/${EXP_NGINX_CONF:-nginx-4-replicas.conf}:/etc/nginx/conf.d/default.conf:ro

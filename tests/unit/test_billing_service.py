@@ -881,3 +881,80 @@ def test_session_complete_but_not_paid_yet_is_still_processing():
     assert store.confirmed == []
     assert store.cancelled == []
     assert gateway.requests == []
+
+
+# --- payment window -----------------------------------------------------------
+
+HOLD_END = NOW + timedelta(minutes=10)
+SLOT_START = NOW + timedelta(hours=2)
+
+
+def _payable_invoice(owner, *, cita_estado="PENDIENTE_PAGO", expira_en=HOLD_END, inicio=SLOT_START):
+    """An invoice whose appointment has the given hold end, slot start and state."""
+    store, appointment = _seeded(owner)
+    invoice = _service(store, FakeGateway()).create_invoice(
+        _patient(owner), cita_id=appointment.cita_id
+    )
+    store.invoices[invoice.id] = replace(
+        invoice, cita_estado=cita_estado, cita_expira_en=expira_en, cita_inicio=inicio
+    )
+    return store, store.invoices[invoice.id]
+
+
+def test_checkout_refuses_an_appointment_whose_hold_has_ended():
+    owner = _id()
+    store, invoice = _payable_invoice(owner, expira_en=NOW - timedelta(minutes=1))
+    gateway = FakeGateway()
+    with pytest.raises(Conflict):
+        _service(store, gateway).start_checkout(
+            _patient(owner), factura_id=invoice.id, idempotency_key=KEY
+        )
+    assert store.reserve_calls == 0
+    assert gateway.requests == []
+
+
+def test_checkout_refuses_an_appointment_that_has_already_started():
+    owner = _id()
+    store, invoice = _payable_invoice(owner, inicio=NOW - timedelta(minutes=1))
+    gateway = FakeGateway()
+    with pytest.raises(Conflict):
+        _service(store, gateway).start_checkout(
+            _patient(owner), factura_id=invoice.id, idempotency_key=KEY
+        )
+    assert store.reserve_calls == 0
+    assert gateway.requests == []
+
+
+def test_checkout_refuses_an_appointment_that_is_no_longer_pending_payment():
+    owner = _id()
+    store, invoice = _payable_invoice(owner, cita_estado="CANCELADA")
+    gateway = FakeGateway()
+    with pytest.raises(Conflict):
+        _service(store, gateway).start_checkout(
+            _patient(owner), factura_id=invoice.id, idempotency_key=KEY
+        )
+    assert store.reserve_calls == 0
+    assert gateway.requests == []
+
+
+def test_checkout_opens_a_session_while_the_hold_is_open():
+    owner = _id()
+    store, invoice = _payable_invoice(owner)
+    _service(store, FakeGateway()).start_checkout(
+        _patient(owner), factura_id=invoice.id, idempotency_key=KEY
+    )
+    assert store.reserve_calls == 1
+
+
+def test_a_session_opened_before_the_deadline_cannot_be_paid_after_it():
+    owner = _id()
+    store, invoice = _payable_invoice(owner)
+    _service(store, FakeGateway()).start_checkout(
+        _patient(owner), factura_id=invoice.id, idempotency_key=KEY
+    )
+    gateway = FakeGateway()
+    with pytest.raises(Conflict):
+        _service_at(20, store, gateway).start_checkout(
+            _patient(owner), factura_id=invoice.id, idempotency_key=KEY
+        )
+    assert gateway.requests == []
