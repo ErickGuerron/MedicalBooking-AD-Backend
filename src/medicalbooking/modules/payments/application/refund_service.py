@@ -24,6 +24,7 @@ from medicalbooking.modules.payments.domain.billing import (
     validate_idempotency_key,
 )
 from medicalbooking.modules.payments.domain.refunds import (
+    UNUSABLE_VISIT_REASON,
     RefundCase,
     RefundRefused,
     check_refund_eligibility,
@@ -91,6 +92,8 @@ class RefundStore(Protocol):
     ) -> list[tuple[str, str]]: ...
 
     def record_automatic_refund(self, cita_id: str, resultado: str) -> None: ...
+
+    def expired_visit_of_session(self, session_id: str) -> tuple[str, str, str] | None: ...
 
     def reserve(
         self,
@@ -316,6 +319,43 @@ class RefundService:
         except Exception as unexpected:  # the cancellation has already committed
             logger.error("automatic refund error: %s", type(unexpected).__name__)
             self._record_automatic(cita_id, "FALLIDO")
+            return {"estado": None, "motivo": "ERROR"}
+
+    def request_after_unusable_visit(self, session_id: str) -> dict[str, str | None] | None:
+        """Refund a paid payment whose visit ended unusable: its hold expired and the late payment
+        could not reactivate the slot (the slot was taken or had started).
+
+        Runs after the payment confirmation is committed, and never raises: the payment stays
+        confirmed either way, and a failed refund is recorded as FALLIDO for the operator. The
+        request is the patient's own (system on their behalf), with the reason ERROR_DE_COBRO.
+        """
+        try:
+            found = self._store.expired_visit_of_session(session_id)
+            if found is None:
+                return None
+            cita_id, pago_id, patient_user_id = found
+            acting = AccessProfile(
+                user_id=patient_user_id,
+                status="ACTIVO",
+                roles=frozenset(),
+                permissions=frozenset({PERM_CHECKOUT}),
+            )
+            outcome = self.request_refund(
+                acting,
+                pago_id=pago_id,
+                motivo_codigo=UNUSABLE_VISIT_REASON,
+                idempotency_key=f"auto-late-{pago_id}",
+            )
+            self._record_automatic(cita_id, outcome.record.estado)
+            return {"estado": outcome.record.estado, "motivo": None}
+        except RefundDenied as refused:
+            logger.info("unusable-visit refund not requested: %s", refused.detail)
+            return {"estado": None, "motivo": str(refused.detail)}
+        except (RefundProviderError, AppError) as failure:
+            logger.warning("unusable-visit refund failed: %s", type(failure).__name__)
+            return {"estado": None, "motivo": "ERROR"}
+        except Exception as unexpected:  # the payment has already been confirmed
+            logger.error("unusable-visit refund error: %s", type(unexpected).__name__)
             return {"estado": None, "motivo": "ERROR"}
 
     def eligibility_for_patient(

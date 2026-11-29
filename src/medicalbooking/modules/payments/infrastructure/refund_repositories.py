@@ -141,6 +141,25 @@ class SqlRefundStore:
             payment_intent_id=pago.stripe_payment_intent_id,
         )
 
+    def expired_visit_of_session(self, session_id: str) -> tuple[str, str, str] | None:
+        """(appointment, payment, patient user) when a confirmed payment's visit is EXPIRADA."""
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT TOP (1) c.id AS cita_id, p.id AS pago_id, "
+                    "pa.usuario_id AS patient_user_id FROM pagos AS p "
+                    "JOIN facturas AS f ON f.id = p.factura_id "
+                    "JOIN citas AS c ON c.id = f.cita_id "
+                    "JOIN pacientes AS pa ON pa.id = f.paciente_id "
+                    "WHERE p.stripe_checkout_session_id = :session "
+                    "AND p.estado = 'CONFIRMADO' AND c.estado = 'EXPIRADA'"
+                ),
+                {"session": session_id},
+            ).first()
+        if row is None:
+            return None
+        return str(row.cita_id).lower(), str(row.pago_id).lower(), str(row.patient_user_id).lower()
+
     def find_confirmed_payment_for_appointment(self, cita_id: str) -> tuple[str, str] | None:
         """The newest confirmed payment of an appointment and the patient who owns it, if any.
 
