@@ -568,8 +568,8 @@ def test_the_laboratory_proposal_is_the_morning_of_each_weekday() -> None:
 
     proposal = _service(store).propose_laboratory_week(_admin(), laboratorist, MONDAY)
 
-    # Monday to Friday, 08:00 to 11:45 branch time: 5 days x 16 fifteen-minute steps.
-    assert len(proposal) == 80
+    # Monday to Saturday, 08:00 to 11:45 branch time: 6 days x 16 fifteen-minute steps.
+    assert len(proposal) == 96
     assert {item.franja for item in proposal} == {"MANANA"}
     assert all(
         780 <= item.inicio_utc.astimezone(UTC).hour * 60 + item.inicio_utc.minute < 1035
@@ -594,5 +594,5 @@ def test_the_laboratory_week_is_created_on_the_laboratory_agenda() -> None:
         _admin(), laboratorist, CONSULTORIO, MONDAY
     )
 
-    assert created == 80
+    assert created == 96
     assert {owner for owner, _start in store.slots} == {laboratorist}

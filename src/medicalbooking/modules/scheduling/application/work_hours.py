@@ -74,9 +74,9 @@ def _week_starts(blocks: list[WorkBlock], semana: date) -> set[datetime]:
     return starts
 
 
-# Sample collection: 08:00 to 12:00, Monday to Friday (ASSUMPTION: confirm with the clinic).
+# Sample collection: 08:00 to 12:00, Monday to Saturday.
 LABORATORY_BLOCKS = [
-    WorkBlock(dia_semana=day, inicio=time(8, 0), fin=time(12, 0)) for day in range(5)
+    WorkBlock(dia_semana=day, inicio=time(8, 0), fin=time(12, 0)) for day in range(6)
 ]
 
 
@@ -223,7 +223,7 @@ class WorkHoursService:
     def propose_laboratory_week(
         self, actor: AccessProfile, laboratorista_id: str, semana: date
     ) -> list[ProposedSlot]:
-        """Sample slots (08:00 to 12:00, Monday to Friday) of the week. Writes nothing."""
+        """Sample slots (08:00 to 12:00, Monday to Saturday) of the week. Writes nothing."""
         _require(actor, PERM_GENERATE_SLOTS)
         self._validate_week(semana)
         self._active_laboratorist(laboratorista_id)
