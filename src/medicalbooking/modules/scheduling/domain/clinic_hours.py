@@ -7,9 +7,11 @@ belongs to. Branch time is UTC-5 with no daylight saving, as in the rest of the 
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, timezone
+from typing import Any
 
 from medicalbooking.shared.domain.errors import ValidationFailed
 
@@ -111,4 +113,46 @@ def declared_hours_payload(
             }
             for block in ordered
         ],
+    }
+
+
+def _canonical_uuid(value: object) -> str:
+    """Lowercase canonical UUID text, the form the replicas key on."""
+    return str(uuid.UUID(str(value)))
+
+
+def confirmed_week_payload(
+    medico_id: object,
+    semana: date,
+    confirmado_en: datetime,
+    horarios: Sequence[tuple[object, datetime, datetime]],
+) -> dict[str, Any]:
+    """The replica's view of one confirmed week: its slots (UTC) in start order.
+
+    The week is replaced as a whole, so the payload carries every slot the doctor has in it.
+    """
+    return {
+        "horario_semana": {
+            "medico_id": _canonical_uuid(medico_id),
+            "semana": semana.isoformat(),
+            "confirmado_en": confirmado_en.isoformat(),
+            "horarios": [
+                {
+                    "id": _canonical_uuid(slot_id),
+                    "inicio": inicio.isoformat(),
+                    "fin": fin.isoformat(),
+                }
+                for slot_id, inicio, fin in sorted(horarios, key=lambda slot: slot[1])
+            ],
+        }
+    }
+
+
+def retired_week_payload(medico_id: object, semana: date) -> dict[str, Any]:
+    """A week that is no longer confirmed: the replica removes it."""
+    return {
+        "horario_semana": {
+            "medico_id": _canonical_uuid(medico_id),
+            "semana": semana.isoformat(),
+        }
     }

@@ -196,6 +196,16 @@ def _seguimiento_registrado(envelope: dict[str, Any], tx: Any) -> None:
     tx.upsert_seguimiento(_pick(envelope["payload"]["seguimiento"], _SEGUIMIENTO_FIELDS))
 
 
+def _horario_semana_confirmada(envelope: dict[str, Any], tx: Any) -> None:
+    """The whole confirmed week replaces the replica's copy of it, when the event is newer."""
+    tx.upsert_horario_semana(envelope["payload"]["horario_semana"], envelope["aggregate_version"])
+
+
+def _horario_semana_retirada(envelope: dict[str, Any], tx: Any) -> None:
+    week = envelope["payload"]["horario_semana"]
+    tx.delete_horario_semana(week["medico_id"], week["semana"], envelope["aggregate_version"])
+
+
 def _horario_declarado(envelope: dict[str, Any], tx: Any) -> None:
     """The whole declared week: the sink keeps the stored row only over an older version."""
     payload = envelope["payload"]
@@ -204,6 +214,8 @@ def _horario_declarado(envelope: dict[str, Any], tx: Any) -> None:
 
 _HANDLERS: dict[str, Callable[[dict[str, Any], Any], None]] = {
     "horario_trabajo.declarado": _horario_declarado,
+    "horario_semana.confirmada": _horario_semana_confirmada,
+    "horario_semana.retirada": _horario_semana_retirada,
     "usuario.creado": _usuario_creado,
     # Watermark sync of changed users: the same upsert as creation, so replaying it is harmless.
     "usuario.actualizado": _usuario_creado,

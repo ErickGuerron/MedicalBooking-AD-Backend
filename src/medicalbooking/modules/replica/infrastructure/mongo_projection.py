@@ -210,6 +210,31 @@ class _MongoTransaction:
         except DuplicateKeyError:
             return
 
+    def upsert_horario_semana(self, horario_semana: dict[str, Any], version: int) -> None:
+        """One doctor's confirmed week. Written only over a version that is not newer."""
+        key = horario_key(horario_semana["medico_id"], horario_semana["semana"])
+        try:
+            self._db["horarios_semana"].update_one(
+                {"_id": key, "_v": {"$lte": self._version}},
+                {
+                    "$set": {
+                        "medico_id": canonical_id(horario_semana["medico_id"]),
+                        "semana": horario_semana["semana"],
+                        "confirmado_en": horario_semana["confirmado_en"],
+                        "horarios": horario_semana["horarios"],
+                        "_v": self._version,
+                    }
+                },
+                upsert=True,
+            )
+        except DuplicateKeyError:
+            return
+
+    def delete_horario_semana(self, medico_id: str, semana: str, version: int) -> None:
+        """A retired week is removed only when the retirement is not older than the copy."""
+        key = horario_key(medico_id, semana)
+        self._db["horarios_semana"].delete_one({"_id": key, "_v": {"$lte": self._version}})
+
     def upsert_tratamiento(self, tratamiento: dict[str, Any], version: int) -> None:
         # The envelope version is this event's version, the one the sink was built with.
         fields = {name: value for name, value in tratamiento.items() if name != "id"}

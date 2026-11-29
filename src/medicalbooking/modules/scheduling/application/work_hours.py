@@ -156,7 +156,7 @@ class WorkHoursService:
             self._store.replace_work_blocks(doctor.medico_id, kept, next_monday, now)
         self._store.delete_slots(doctor.medico_id, sorted(removed))
         self._store.replace_work_blocks(doctor.medico_id, list(blocks), today, now)
-        self._store.unconfirm_week(doctor.medico_id, semana)
+        self._store.unconfirm_week(doctor.medico_id, semana, now)
         self._audit(actor, "horario_trabajo", doctor.medico_id, "declarar_horario_semana", now)
         return self._hours_of(doctor.medico_id)
 
