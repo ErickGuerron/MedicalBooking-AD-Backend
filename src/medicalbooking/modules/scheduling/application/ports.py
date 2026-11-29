@@ -315,6 +315,21 @@ class SchedulingStore(Protocol):
         """Create the slots that do not exist yet: (created, already there)."""
         ...
 
+    def insert_laboratory_slots(
+        self,
+        laboratorista_id: str,
+        consultorio_id: str,
+        desde: date,
+        hasta: date,
+        slots: list[tuple[datetime, datetime]],
+    ) -> tuple[int, int]:
+        """Like insert_generated_slots, for the laboratory staff member in charge of the week."""
+        ...
+
+    def laboratorist_exists(self, usuario_id: str) -> bool:
+        """Whether the user holds the LABORATORISTA role."""
+        ...
+
     def service_franja(self, servicio_id: str) -> str | None: ...
 
     def service_duration(self, servicio_id: str) -> int | None: ...

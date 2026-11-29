@@ -417,6 +417,16 @@ class GenerateSlotsRequest(BaseModel):
     horarios: list[datetime] | None = None
 
 
+class GenerateLaboratorySlotsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The laboratory staff member in charge of the week.
+    laboratorista_id: uuid.UUID
+    consultorio_id: uuid.UUID
+    semana: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    horarios: list[datetime] | None = None
+
+
 class CreateSedeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -649,6 +659,41 @@ def generate_slots() -> tuple[Response, int]:
     created, existing = _work_hours().generate_week(
         g.actor,
         str(body.medico_id),
+        str(body.consultorio_id),
+        _parse_day(body.semana),
+        selected,
+    )
+    return jsonify(creados=created, existentes=existing), 201
+
+
+@scheduling_bp.get("/admin/horarios/propuesta-laboratorio")
+@authenticated
+def propose_laboratory_slots() -> tuple[Response, int]:
+    laboratorista = _optional_uuid("laboratorista_id")
+    if laboratorista is None:
+        raise ValidationFailed("'laboratorista_id' is required")
+    proposal = _work_hours().propose_laboratory_week(g.actor, str(laboratorista), _week_query())
+    items = [
+        {
+            "inicio_utc": slot.inicio_utc.isoformat(),
+            "fin_utc": slot.fin_utc.isoformat(),
+            "franja": slot.franja,
+        }
+        for slot in proposal
+    ]
+    return jsonify(items=items, total=len(items)), 200
+
+
+@scheduling_bp.post("/admin/horarios/generar-laboratorio")
+@authenticated
+def generate_laboratory_slots() -> tuple[Response, int]:
+    body = _validate(GenerateLaboratorySlotsRequest)
+    if body.horarios is not None and any(item.tzinfo is None for item in body.horarios):
+        raise ValidationFailed("'horarios' must include a time zone offset")
+    selected = None if body.horarios is None else set(body.horarios)
+    created, existing = _work_hours().generate_laboratory_week(
+        g.actor,
+        str(body.laboratorista_id),
         str(body.consultorio_id),
         _parse_day(body.semana),
         selected,

@@ -42,6 +42,8 @@ class FakeHoursStore:
     booked: set[tuple[str, datetime]] = field(default_factory=set)
     # Weeks whose slots the administrator generated: (medico, Monday).
     confirmed: set[tuple[str, date]] = field(default_factory=set)
+    # Users with the LABORATORISTA role.
+    laboratorists: set[str] = field(default_factory=set)
     audit: list = field(default_factory=list)
 
     def doctor_profile_for_user(self, user_id):
@@ -83,6 +85,12 @@ class FakeHoursStore:
                 self.slots.add((medico_id, start))
                 created += 1
         return created, len(slots) - created
+
+    def laboratorist_exists(self, usuario_id):
+        return usuario_id in self.laboratorists
+
+    def insert_laboratory_slots(self, laboratorista_id, consultorio_id, desde, hasta, slots):
+        return self.insert_generated_slots(laboratorista_id, consultorio_id, desde, hasta, slots)
 
     def unconfirm_week(self, medico_id, semana):
         self.confirmed.discard((medico_id, semana))
@@ -548,3 +556,43 @@ def test_the_proposal_tells_whether_the_week_was_already_generated() -> None:
     service.generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY)
 
     assert service.is_week_confirmed(_admin(), medico.medico_id, MONDAY) is True
+
+
+# ---------- sample collection belongs to the laboratory staff member of the week ----------
+
+
+def test_the_laboratory_proposal_is_the_morning_of_each_weekday() -> None:
+    store = FakeHoursStore()
+    laboratorist = str(uuid.uuid4())
+    store.laboratorists.add(laboratorist)
+
+    proposal = _service(store).propose_laboratory_week(_admin(), laboratorist, MONDAY)
+
+    # Monday to Friday, 08:00 to 11:45 branch time: 5 days x 16 fifteen-minute steps.
+    assert len(proposal) == 80
+    assert {item.franja for item in proposal} == {"MANANA"}
+    assert all(
+        780 <= item.inicio_utc.astimezone(UTC).hour * 60 + item.inicio_utc.minute < 1035
+        for item in proposal
+    )
+
+
+def test_only_a_laboratory_staff_member_can_be_in_charge_of_samples() -> None:
+    store = FakeHoursStore()
+
+    with pytest.raises(NotFound):
+        _service(store).propose_laboratory_week(_admin(), str(uuid.uuid4()), MONDAY)
+
+
+def test_the_laboratory_week_is_created_on_the_laboratory_agenda() -> None:
+    store = FakeHoursStore()
+    laboratorist = str(uuid.uuid4())
+    store.laboratorists.add(laboratorist)
+    store.consultorios.add(CONSULTORIO)
+
+    created, _ = _service(store).generate_laboratory_week(
+        _admin(), laboratorist, CONSULTORIO, MONDAY
+    )
+
+    assert created == 80
+    assert {owner for owner, _start in store.slots} == {laboratorist}

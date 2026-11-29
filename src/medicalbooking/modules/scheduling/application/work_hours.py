@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from medicalbooking.modules.identity.application.ports import AccessProfile
 from medicalbooking.modules.laboratory.application.ports import AuditEvent
@@ -23,6 +23,7 @@ from medicalbooking.modules.scheduling.domain.clinic_hours import (
     BRANCH_TZ,
     MANANA,
     SLOT_MINUTES,
+    TARDE,
     WorkBlock,
     franja_of_start,
     slot_starts,
@@ -71,6 +72,24 @@ def _week_starts(blocks: list[WorkBlock], semana: date) -> set[datetime]:
                 for start in slot_starts(block, SLOT_MINUTES):
                     starts.add(datetime.combine(day, start, BRANCH_TZ).astimezone(UTC))
     return starts
+
+
+# Sample collection: 08:00 to 12:00, Monday to Friday (ASSUMPTION: confirm with the clinic).
+LABORATORY_BLOCKS = [
+    WorkBlock(dia_semana=day, inicio=time(8, 0), fin=time(12, 0)) for day in range(5)
+]
+
+
+def _keep_selected(slots: list[ProposedSlot], selected: set[datetime] | None) -> list[ProposedSlot]:
+    """The proposed slots the administrator kept; None keeps them all."""
+    if selected is None:
+        return slots
+    proposed = {slot.inicio_utc for slot in slots}
+    if not selected:
+        raise ValidationFailed("Select at least one slot to create")
+    if not selected <= proposed:
+        raise ValidationFailed("The selected slots are not part of the proposal")
+    return [slot for slot in slots if slot.inicio_utc in selected]
 
 
 def _require(actor: AccessProfile, permission: str) -> None:
@@ -158,7 +177,7 @@ class WorkHoursService:
         """The one-hour slots of the week that starts on `semana`. Writes nothing."""
         _require(actor, PERM_GENERATE_SLOTS)
         doctor, blocks = self._week_inputs(medico_id, semana)
-        return self._slots(blocks, semana)
+        return self._slots(blocks, semana, window=TARDE)
 
     def is_week_confirmed(self, actor: AccessProfile, medico_id: str, semana: date) -> bool:
         """Whether the administrator already generated the slots of that week. Writes nothing."""
@@ -182,14 +201,7 @@ class WorkHoursService:
         doctor, blocks = self._week_inputs(medico_id, semana)
         if not self._store.consultorio_is_active(consultorio_id):
             raise NotFound("Consultorio not found")
-        slots = self._slots(blocks, semana)
-        if selected is not None:
-            proposed = {slot.inicio_utc for slot in slots}
-            if not selected:
-                raise ValidationFailed("Select at least one slot to create")
-            if not selected <= proposed:
-                raise ValidationFailed("The selected slots are not part of the proposal")
-            slots = [slot for slot in slots if slot.inicio_utc in selected]
+        slots = _keep_selected(self._slots(blocks, semana, window=TARDE), selected)
         created, existing = self._store.insert_generated_slots(
             doctor.medico_id,
             consultorio_id,
@@ -202,7 +214,48 @@ class WorkHoursService:
         self._audit(actor, "horario", doctor.medico_id, "generar_horarios", now)
         return created, existing
 
+    # ---------- the laboratory staff member in charge of the week ----------
+
+    def propose_laboratory_week(
+        self, actor: AccessProfile, laboratorista_id: str, semana: date
+    ) -> list[ProposedSlot]:
+        """Sample slots (08:00 to 12:00, Monday to Friday) of the week. Writes nothing."""
+        _require(actor, PERM_GENERATE_SLOTS)
+        self._validate_week(semana)
+        self._active_laboratorist(laboratorista_id)
+        return self._slots(LABORATORY_BLOCKS, semana, window=MANANA)
+
+    def generate_laboratory_week(
+        self,
+        actor: AccessProfile,
+        laboratorista_id: str,
+        consultorio_id: str,
+        semana: date,
+        selected: set[datetime] | None = None,
+    ) -> tuple[int, int]:
+        """Create the week's sample slots in one consultorio, for the laboratory staff member."""
+        _require(actor, PERM_GENERATE_SLOTS)
+        self._validate_week(semana)
+        laboratorist = self._active_laboratorist(laboratorista_id)
+        if not self._store.consultorio_is_active(consultorio_id):
+            raise NotFound("Consultorio not found")
+        slots = _keep_selected(self._slots(LABORATORY_BLOCKS, semana, window=MANANA), selected)
+        created, existing = self._store.insert_laboratory_slots(
+            laboratorist,
+            consultorio_id,
+            semana,
+            semana + timedelta(days=6),
+            [(slot.inicio_utc, slot.fin_utc) for slot in slots],
+        )
+        self._audit(actor, "horario", laboratorist, "generar_horarios_laboratorio", self._clock())
+        return created, existing
+
     # ---------- helpers ----------
+
+    def _active_laboratorist(self, usuario_id: str) -> str:
+        if not self._store.laboratorist_exists(usuario_id):
+            raise NotFound("Laboratory staff member not found")
+        return usuario_id
 
     def _own_doctor(self, actor: AccessProfile) -> DoctorProfile:
         doctor = self._store.doctor_profile_for_user(actor.user_id)
@@ -245,8 +298,13 @@ class WorkHoursService:
         if semana > today + timedelta(weeks=MAX_WEEKS_AHEAD):
             raise ValidationFailed(f"Weeks can be created at most {MAX_WEEKS_AHEAD} weeks ahead")
 
-    def _slots(self, blocks: list[WorkBlock], semana: date) -> list[ProposedSlot]:
-        """One-hour slots of the seven days from `semana`, skipping the ones already started."""
+    def _slots(
+        self, blocks: list[WorkBlock], semana: date, window: str | None = None
+    ) -> list[ProposedSlot]:
+        """One-hour slots of the seven days from `semana`, skipping the ones already started.
+
+        `window` keeps only the slots of one window; None keeps every window.
+        """
         now = self._clock()
         proposed: list[ProposedSlot] = []
         for offset in range(7):
@@ -261,8 +319,7 @@ class WorkHoursService:
                     ends = begins + timedelta(minutes=SLOT_MINUTES)
                     franja = franja_of_start(start)
                     assert franja is not None  # slot_starts only yields slots inside a window
-                    if franja == MANANA:
-                        # Samples belong to the laboratory staff member in charge of the week.
+                    if window is not None and franja != window:
                         continue
                     proposed.append(ProposedSlot(inicio_utc=begins, fin_utc=ends, franja=franja))
         return proposed
