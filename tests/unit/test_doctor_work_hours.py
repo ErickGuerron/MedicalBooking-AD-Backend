@@ -10,7 +10,10 @@ import pytest
 
 from medicalbooking.modules.identity.application.ports import AccessProfile
 from medicalbooking.modules.scheduling.application.ports import DoctorProfile
-from medicalbooking.modules.scheduling.application.work_hours import WorkHoursService
+from medicalbooking.modules.scheduling.application.work_hours import (
+    HORARIO_CON_CITAS,
+    WorkHoursService,
+)
 from medicalbooking.modules.scheduling.domain.clinic_hours import BRANCH_TZ, WorkBlock
 from medicalbooking.modules.scheduling.domain.policies import (
     PERM_DECLARE_HOURS,
@@ -450,8 +453,9 @@ def test_a_removed_hour_with_an_appointment_is_refused() -> None:
     store.slots.add((medico.medico_id, _branch_start(WEDNESDAY, 16)))
     store.booked.add((medico.medico_id, _branch_start(WEDNESDAY, 16)))
 
-    with pytest.raises(Conflict):
+    with pytest.raises(Conflict) as refused:
         _at_wednesday_1230(store).set_current_week_hours(doctor, [_block(2, "15:00", "16:00")])
+    assert refused.value.code == HORARIO_CON_CITAS
 
 
 def test_free_slots_of_removed_hours_are_deleted_and_the_week_is_unconfirmed() -> None:
