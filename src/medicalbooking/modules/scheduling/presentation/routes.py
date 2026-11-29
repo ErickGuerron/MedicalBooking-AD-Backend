@@ -272,6 +272,22 @@ def open_consultation(appointment_id: uuid.UUID) -> tuple[Response, int]:
     return jsonify(body), 201 if created else 200
 
 
+class SampleOutcomeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    asistio: StrictBool
+
+
+@scheduling_bp.post("/appointments/<uuid:appointment_id>/muestra")
+@authenticated
+def mark_sample_outcome(appointment_id: uuid.UUID) -> tuple[Response, int]:
+    """The laboratory staff member in charge of the day records attended or not."""
+    body = _validate(SampleOutcomeRequest)
+    _service().mark_sample_outcome(g.actor, str(appointment_id), asistio=body.asistio)
+    estado = "COMPLETADA" if body.asistio else "NO_ASISTIO"
+    return jsonify(id=str(appointment_id), estado=estado), 200
+
+
 @scheduling_bp.post("/appointments/<uuid:appointment_id>/no-show")
 @authenticated
 def mark_no_show(appointment_id: uuid.UUID) -> tuple[Response, int]:

@@ -159,6 +159,24 @@ class MarkNoShowCommand:
     allowed_states: frozenset[str]
 
 
+@dataclass(frozen=True)
+class MarkSampleCommand:
+    """The laboratory staff member in charge of the day records one sample collection."""
+
+    actor_user_id: str
+    appointment_id: str
+    now: datetime
+    asistio: bool
+
+
+class SampleStatus(Enum):
+    MARKED = "marked"
+    NOT_FOUND_OR_FORBIDDEN = "not_found_or_forbidden"
+    STATE_NOT_ALLOWED = "state_not_allowed"
+    NOT_STARTED = "not_started"
+    NOT_TODAY = "not_today"
+
+
 class NoShowStatus(Enum):
     MARKED = "marked"
     NOT_FOUND_OR_FORBIDDEN = "not_found_or_forbidden"
@@ -403,6 +421,10 @@ class SchedulingStore(Protocol):
 
     def mark_no_show(self, command: MarkNoShowCommand) -> NoShowStatus:
         """Set NO_ASISTIO on an appointment of the doctor's agenda, once its slot has started."""
+        ...
+
+    def mark_sample_outcome(self, command: MarkSampleCommand) -> SampleStatus:
+        """Attended (COMPLETADA) or not (NO_ASISTIO) for a sample of the laboratory's own day."""
         ...
 
     def close_consultation(self, command: CloseConsultationCommand) -> ConsultationOutcome:

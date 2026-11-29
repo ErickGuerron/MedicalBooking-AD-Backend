@@ -31,14 +31,17 @@ from medicalbooking.modules.scheduling.application.ports import (
     ConsultorioOwned,
     DoctorProfile,
     MarkNoShowCommand,
+    MarkSampleCommand,
     NoShowStatus,
     OpenConsultationCommand,
     ReserveCommand,
     ReserveOutcome,
     ReserveStatus,
+    SampleStatus,
     SedeDetail,
 )
 from medicalbooking.modules.scheduling.domain.clinic_hours import (
+    BRANCH_TZ,
     FRANJAS,
     SLOT_MINUTES,
     WorkBlock,
@@ -693,7 +696,8 @@ class SqlSchedulingStore:
             rows = conn.execute(
                 text(
                     "SELECT u.id, u.nombre, u.apellido FROM usuarios u "
-                    "JOIN usuarios_roles ur ON ur.usuario_id = u.id JOIN roles r ON r.id = ur.rol_id "
+                    "JOIN usuarios_roles ur ON ur.usuario_id = u.id "
+                    "JOIN roles r ON r.id = ur.rol_id "
                     "WHERE r.nombre = 'LABORATORISTA' AND u.estado = 'ACTIVO' "
                     "ORDER BY u.nombre, u.apellido"
                 )
@@ -1137,6 +1141,52 @@ class SqlSchedulingStore:
                 },
             )
         return NoShowStatus.MARKED
+
+    def mark_sample_outcome(self, command: MarkSampleCommand) -> SampleStatus:
+        with self._engine.begin() as conn:
+            cita = conn.execute(
+                text(
+                    "SELECT c.id, c.estado, c.paciente_id, h.inicio_utc FROM citas c "
+                    "WITH (UPDLOCK, ROWLOCK) JOIN horarios_disponibles h ON h.id = c.horario_id "
+                    "JOIN agendas a ON a.id = h.agenda_id "
+                    "WHERE c.id = :c AND a.laboratorista_id = :u"
+                ),
+                {"c": command.appointment_id, "u": command.actor_user_id},
+            ).first()
+            if cita is None:
+                return SampleStatus.NOT_FOUND_OR_FORBIDDEN
+            if cita.estado != "CONFIRMADA":
+                return SampleStatus.STATE_NOT_ALLOWED
+            ahora = _utc_naive(command.now)
+            if ahora < cita.inicio_utc:
+                return SampleStatus.NOT_STARTED
+            slot_day = cita.inicio_utc.replace(tzinfo=UTC).astimezone(BRANCH_TZ).date()
+            if slot_day != command.now.astimezone(BRANCH_TZ).date():
+                return SampleStatus.NOT_TODAY
+            nuevo = "COMPLETADA" if command.asistio else "NO_ASISTIO"
+            conn.execute(
+                text("UPDATE citas SET estado = :n WHERE id = :c AND estado = 'CONFIRMADA'"),
+                {"n": nuevo, "c": str(cita.id)},
+            )
+            _history(conn, str(cita.id), command.actor_user_id, cita.estado, nuevo, ahora)
+            conn.execute(
+                text(
+                    "INSERT INTO auditoria_accesos (id, usuario_id, paciente_id, entidad, "
+                    "entidad_id, accion, fecha_evento, resultado) "
+                    "VALUES (:id, :u, :p, 'cita', :e, :accion, :ahora, 'OK')"
+                ),
+                {
+                    "id": str(uuid.uuid4()),
+                    "u": command.actor_user_id,
+                    "p": str(cita.paciente_id),
+                    "e": str(cita.id),
+                    "accion": "marcar_muestra_asistio"
+                    if command.asistio
+                    else "marcar_muestra_no_asistio",
+                    "ahora": ahora,
+                },
+            )
+        return SampleStatus.MARKED
 
     def close_consultation(self, command: CloseConsultationCommand) -> ConsultationOutcome:
         return retry_on_deadlock(lambda: self._close_consultation_once(command))
