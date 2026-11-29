@@ -263,7 +263,7 @@ class WorkHoursService:
     # ---------- helpers ----------
 
     def _free_laboratory_slots(self, laboratorista_id: str, semana: date) -> list[ProposedSlot]:
-        """The week's sample slots no other laboratory staff member holds: one person per 15-minute slot."""
+        """The week's sample slots not held by another laboratory staff member (one per slot)."""
         slots = self._slots(LABORATORY_BLOCKS, semana, window=MANANA)
         taken = self._store.laboratory_starts_taken(
             laboratorista_id, [slot.inicio_utc for slot in slots]

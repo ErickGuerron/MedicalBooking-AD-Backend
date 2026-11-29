@@ -127,7 +127,8 @@ class SqlHistoryStore:
                 text(
                     "SELECT c.id, c.paciente_id, a.medico_id FROM citas c "
                     "JOIN horarios_disponibles h ON h.id = c.horario_id "
-                    "JOIN agendas a ON a.id = h.agenda_id WHERE c.id = :c"
+                    "JOIN agendas a ON a.id = h.agenda_id "
+                    "WHERE c.id = :c AND a.medico_id IS NOT NULL"
                 ),
                 {"c": guid},
             ).first()
