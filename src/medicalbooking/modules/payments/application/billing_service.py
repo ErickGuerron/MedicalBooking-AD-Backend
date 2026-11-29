@@ -248,11 +248,14 @@ class BillingService:
         gateway: CheckoutGateway,
         clock: Callable[[], datetime],
         customers: CustomerResolver,
+        after_confirmed: Callable[[str], None] | None = None,
     ) -> None:
         self._store = store
         self._gateway = gateway
         self._clock = clock
         self._customers = customers
+        # Called with the Stripe session id after a payment is confirmed and committed.
+        self._after_confirmed = after_confirmed
 
     def create_invoice(self, actor: AccessProfile, *, cita_id: str) -> InvoiceRecord:
         _require(actor, PERM_INVOICE_CREATE)
@@ -412,6 +415,8 @@ class BillingService:
         ):
             raise ServiceUnavailable("The paid session does not match the invoice")
         self._store.confirm_payment(payment.id, payment.factura_id, self._clock())
+        if self._after_confirmed is not None and payment.session_id is not None:
+            self._after_confirmed(payment.session_id)
 
     def reconcile_checkout(self, actor: AccessProfile, *, factura_id: str) -> CheckoutStatus:
         """Ask Stripe about the latest attempt of an own invoice and settle it if it was paid.

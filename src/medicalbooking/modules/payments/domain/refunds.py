@@ -13,7 +13,8 @@ from decimal import Decimal
 
 REFUND_WINDOW_DAYS = 30
 REFUND_NOTICE_HOURS = 48
-REASON_CODES = frozenset({"CANCELACION_PACIENTE", "CANCELACION_MEDICO", "ERROR_DE_COBRO"})
+UNUSABLE_VISIT_REASON = "ERROR_DE_COBRO"
+REASON_CODES = frozenset({"CANCELACION_PACIENTE", "CANCELACION_MEDICO", UNUSABLE_VISIT_REASON})
 _ACTIVE_REFUND_STATES = frozenset({"PENDIENTE", "PROCESADO"})
 
 # Stripe refund status (refund.updated event) to reembolso outcome. Statuses not listed
@@ -49,6 +50,11 @@ def check_refund_eligibility(case: RefundCase, now: datetime) -> None:
     """Raise RefundRefused with the first rule the request breaks; return None when eligible."""
     if case.pago_estado != "CONFIRMADO":
         raise RefundRefused("PAGO_NO_CONFIRMADO")
+    if case.cita_estado == "EXPIRADA" and case.motivo_codigo == UNUSABLE_VISIT_REASON:
+        # A paid visit whose hold ended and whose slot could not be reactivated: nothing was
+        # consumed, so the cancellation rules (notice, attendance) do not apply.
+        _check_money_and_window(case, now)
+        return
     if case.cita_estado != "CANCELADA":
         raise RefundRefused("CITA_NO_CANCELADA")
     if case.consulta_atendida:
@@ -57,6 +63,10 @@ def check_refund_eligibility(case: RefundCase, now: datetime) -> None:
         raise RefundRefused("CANCELACION_TARDIA")
     if case.cita_inicio - case.cancelada_en < timedelta(hours=REFUND_NOTICE_HOURS):
         raise RefundRefused("CANCELACION_TARDIA")
+    _check_money_and_window(case, now)
+
+
+def _check_money_and_window(case: RefundCase, now: datetime) -> None:
     if any(state in _ACTIVE_REFUND_STATES for state in case.reembolsos_activos):
         raise RefundRefused("REEMBOLSO_EXISTENTE")
     if now - case.pagado_en > timedelta(days=REFUND_WINDOW_DAYS):

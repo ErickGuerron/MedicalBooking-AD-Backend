@@ -23,6 +23,10 @@ class _Result:
     def scalar(self):
         return self._scalar
 
+    def first(self):
+        # The late-payment lookup finds no EXPIRADA appointment in these fakes.
+        return None
+
 
 class FakeConnection:
     def __init__(self, cita_id, moved: int) -> None:
