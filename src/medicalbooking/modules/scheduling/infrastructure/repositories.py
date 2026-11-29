@@ -8,7 +8,7 @@ outbox rows commit with the appointment or not at all. Parameterized SQL only.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import Connection, Engine, bindparam, text
 from sqlalchemy.exc import IntegrityError
@@ -45,7 +45,10 @@ from medicalbooking.modules.scheduling.domain.clinic_hours import (
     FRANJAS,
     SLOT_MINUTES,
     WorkBlock,
+    confirmed_week_payload,
     declared_hours_payload,
+    local_to_utc_naive,
+    retired_week_payload,
 )
 from medicalbooking.modules.scheduling.domain.policies import (
     ACTIVE_BOOKING_STATES,
@@ -105,6 +108,60 @@ def _outbox(
 ) -> None:
     """Each event takes the next version of its appointment (the outbox is unique per version)."""
     append_outbox(conn, "cita", appointment_id, event, payload, now)
+
+
+# Confirmed weeks are their own aggregate: the declared-hours snapshot reads medico_horario only.
+WEEK_AGGREGATE = "medico_semana"
+
+
+def append_confirmed_week_event(
+    conn: Connection, medico_id: str, semana: date, now: datetime
+) -> None:
+    """Replica event: the doctor's whole week, every slot in it, read in the caller's transaction.
+
+    The slots are read after the administrator generates them, so the event carries every slot of
+    the week in any consultorio. The replica keeps the newest version of each week.
+    """
+    rows = conn.execute(
+        text(
+            "SELECT h.id, h.inicio_utc, h.fin_utc FROM horarios_disponibles AS h "
+            "JOIN agendas AS a ON a.id = h.agenda_id "
+            "WHERE a.medico_id = :m AND h.inicio_utc >= :lo AND h.inicio_utc < :hi "
+            "ORDER BY h.inicio_utc"
+        ),
+        {
+            "m": medico_id,
+            "lo": local_to_utc_naive(semana, time(0)),
+            "hi": local_to_utc_naive(semana + timedelta(days=7), time(0)),
+        },
+    ).all()
+    append_outbox(
+        conn,
+        WEEK_AGGREGATE,
+        _canonical(medico_id),
+        "horario_semana.confirmada",
+        confirmed_week_payload(
+            medico_id,
+            semana,
+            now,
+            [(row.id, _utc_aware(row.inicio_utc), _utc_aware(row.fin_utc)) for row in rows],
+        ),
+        now,
+    )
+
+
+def append_retired_week_event(
+    conn: Connection, medico_id: str, semana: date, now: datetime
+) -> None:
+    """Replica event: the week is no longer confirmed, so the replica removes it."""
+    append_outbox(
+        conn,
+        WEEK_AGGREGATE,
+        _canonical(medico_id),
+        "horario_semana.retirada",
+        retired_week_payload(medico_id, semana),
+        now,
+    )
 
 
 def emit_cita_snapshot(conn: Connection, cita_id: str, moment: datetime) -> None:
@@ -551,13 +608,16 @@ class SqlSchedulingStore:
                 ),
                 {"m": medico_id, "s": semana, "ahora": _utc_naive(now)},
             )
+            append_confirmed_week_event(conn, medico_id, semana, now)
 
-    def unconfirm_week(self, medico_id: str, semana: date) -> None:
+    def unconfirm_week(self, medico_id: str, semana: date, now: datetime) -> None:
         with self._engine.begin() as conn:
-            conn.execute(
+            removed = conn.execute(
                 text("DELETE FROM horarios_semana_confirmada WHERE medico_id = :m AND semana = :s"),
                 {"m": medico_id, "s": semana},
-            )
+            ).rowcount
+            if removed:
+                append_retired_week_event(conn, medico_id, semana, now)
 
     def version_starts_on(self, medico_id: str, day: date) -> bool:
         with self._engine.connect() as conn:
@@ -645,10 +705,12 @@ class SqlSchedulingStore:
                     },
                 )
             # A changed week is no longer confirmed: the administrator generates it again.
-            conn.execute(
+            removed = conn.execute(
                 text("DELETE FROM horarios_semana_confirmada WHERE medico_id = :m AND semana = :d"),
                 {"m": medico_id, "d": effective_from},
-            )
+            ).rowcount
+            if removed:
+                append_retired_week_event(conn, medico_id, effective_from, moment)
             # Replica event (replica-work-hours S1): the whole week in the same transaction.
             append_outbox(
                 conn,

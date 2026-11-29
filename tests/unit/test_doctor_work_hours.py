@@ -98,7 +98,7 @@ class FakeHoursStore:
         others = self.laboratorists - {laboratorista_id}
         return {start for start in starts for other in others if (other, start) in self.slots}
 
-    def unconfirm_week(self, medico_id, semana):
+    def unconfirm_week(self, medico_id, semana, now=None):
         self.confirmed.discard((medico_id, semana))
 
     def version_starts_on(self, medico_id, day):

@@ -352,6 +352,33 @@ class _Transaction:
             ),
         )
 
+    def upsert_horario_semana(self, horario_semana: dict[str, Any], version: int) -> None:
+        """A newer version of the same doctor and week replaces its slots; an older one is not."""
+        self._cur.execute(
+            "INSERT INTO replica.horarios_semana "
+            "(medico_id, semana, confirmado_en, horarios, version) "
+            "VALUES (%s, %s, %s, %s::jsonb, %s) "
+            "ON CONFLICT (medico_id, semana) DO UPDATE SET "
+            "confirmado_en = excluded.confirmado_en, horarios = excluded.horarios, "
+            "version = excluded.version "
+            "WHERE replica.horarios_semana.version < excluded.version",
+            (
+                horario_semana["medico_id"],
+                horario_semana["semana"],
+                horario_semana["confirmado_en"],
+                json.dumps(horario_semana["horarios"]),
+                version,
+            ),
+        )
+
+    def delete_horario_semana(self, medico_id: str, semana: str, version: int) -> None:
+        """A retirement removes the week only when it is newer than the copy the replica has."""
+        self._cur.execute(
+            "DELETE FROM replica.horarios_semana "
+            "WHERE medico_id = %s AND semana = %s AND version < %s",
+            (medico_id, semana, version),
+        )
+
     def upsert_seguimiento(self, seguimiento: dict[str, Any]) -> None:
         """A follow-up is inserted once: notes are append-only and the writer has no SELECT here.
 
