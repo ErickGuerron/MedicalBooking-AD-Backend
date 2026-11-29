@@ -216,6 +216,10 @@ class WorkHoursService:
 
     # ---------- the laboratory staff member in charge of the week ----------
 
+    def list_laboratorists(self, actor: AccessProfile) -> list[tuple[str, str]]:
+        _require(actor, PERM_GENERATE_SLOTS)
+        return self._store.list_laboratorists()
+
     def propose_laboratory_week(
         self, actor: AccessProfile, laboratorista_id: str, semana: date
     ) -> list[ProposedSlot]:

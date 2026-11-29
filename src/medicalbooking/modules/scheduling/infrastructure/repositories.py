@@ -688,6 +688,18 @@ class SqlSchedulingStore:
             "laboratorista_id", laboratorista_id, consultorio_id, desde, hasta, slots
         )
 
+    def list_laboratorists(self) -> list[tuple[str, str]]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT u.id, u.nombre, u.apellido FROM usuarios u "
+                    "JOIN usuarios_roles ur ON ur.usuario_id = u.id JOIN roles r ON r.id = ur.rol_id "
+                    "WHERE r.nombre = 'LABORATORISTA' AND u.estado = 'ACTIVO' "
+                    "ORDER BY u.nombre, u.apellido"
+                )
+            ).all()
+        return [(_canonical(row.id), f"{row.nombre} {row.apellido}".strip()) for row in rows]
+
     def laboratorist_exists(self, usuario_id: str) -> bool:
         with self._engine.connect() as conn:
             found = conn.execute(

@@ -43,6 +43,7 @@ EXPECTED_PATHS = {
     "/api/v1/admin/horarios/propuesta",
     "/api/v1/admin/horarios/generar",
     "/api/v1/admin/horarios/generar-laboratorio",
+    "/api/v1/admin/laboratoristas",
     "/api/v1/admin/horarios/propuesta-laboratorio",
     "/api/v1/specialties",
     "/api/v1/specialties/{especialidad_id}",

@@ -666,6 +666,13 @@ def generate_slots() -> tuple[Response, int]:
     return jsonify(creados=created, existentes=existing), 201
 
 
+@scheduling_bp.get("/admin/laboratoristas")
+@authenticated
+def list_laboratorists() -> tuple[Response, int]:
+    people = _work_hours().list_laboratorists(g.actor)
+    return jsonify(items=[{"id": uid, "nombre": name} for uid, name in people]), 200
+
+
 @scheduling_bp.get("/admin/horarios/propuesta-laboratorio")
 @authenticated
 def propose_laboratory_slots() -> tuple[Response, int]:
