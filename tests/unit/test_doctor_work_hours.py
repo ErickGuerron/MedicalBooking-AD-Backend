@@ -486,3 +486,48 @@ def test_the_administrator_plans_the_changed_week_from_the_new_hours() -> None:
     assert _branch_start(WEDNESDAY, 15) in starts
     assert _branch_start(WEDNESDAY, 16) not in starts
     assert _branch_start(date(2026, 11, 27), 12) in starts
+
+
+# ---------- the administrator edits the proposal before creating it ----------
+
+
+def test_only_the_selected_proposed_slots_are_created() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    store.blocks[medico.medico_id] = [_block(0, "08:00", "10:00"), _block(0, "12:00", "13:00")]
+
+    created, _ = _service(store).generate_week(
+        _admin(),
+        medico.medico_id,
+        CONSULTORIO,
+        MONDAY,
+        {_branch_start(MONDAY, 9), _branch_start(MONDAY, 12)},
+    )
+
+    assert created == 2
+    assert {start for _doctor_id, start in store.slots} == {
+        _branch_start(MONDAY, 9),
+        _branch_start(MONDAY, 12),
+    }
+
+
+def test_a_selection_outside_the_proposal_is_refused() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    store.blocks[medico.medico_id] = [_block(0, "09:00", "10:00")]
+
+    with pytest.raises(ValidationFailed):
+        _service(store).generate_week(
+            _admin(), medico.medico_id, CONSULTORIO, MONDAY, {_branch_start(MONDAY, 15)}
+        )
+    assert not store.confirmed
+
+
+def test_an_empty_selection_creates_nothing_and_does_not_confirm_the_week() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    store.blocks[medico.medico_id] = [_block(0, "09:00", "10:00")]
+
+    with pytest.raises(ValidationFailed):
+        _service(store).generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY, set())
+    assert not store.confirmed

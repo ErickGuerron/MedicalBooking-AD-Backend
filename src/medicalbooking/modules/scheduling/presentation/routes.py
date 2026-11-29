@@ -413,6 +413,8 @@ class GenerateSlotsRequest(BaseModel):
     consultorio_id: uuid.UUID
     # The Monday that starts the week to create.
     semana: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    # Optional: the UTC starts of the proposed slots to create. Omitted means every proposed slot.
+    horarios: list[datetime] | None = None
 
 
 class CreateSedeRequest(BaseModel):
@@ -640,10 +642,14 @@ def propose_slots() -> tuple[Response, int]:
 @authenticated
 def generate_slots() -> tuple[Response, int]:
     body = _validate(GenerateSlotsRequest)
+    if body.horarios is not None and any(item.tzinfo is None for item in body.horarios):
+        raise ValidationFailed("'horarios' must include a time zone offset")
+    selected = None if body.horarios is None else set(body.horarios)
     created, existing = _work_hours().generate_week(
         g.actor,
         str(body.medico_id),
         str(body.consultorio_id),
         _parse_day(body.semana),
+        selected,
     )
     return jsonify(creados=created, existentes=existing), 201

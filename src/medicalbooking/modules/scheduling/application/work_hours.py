@@ -157,13 +157,24 @@ class WorkHoursService:
         medico_id: str,
         consultorio_id: str,
         semana: date,
+        selected: set[datetime] | None = None,
     ) -> tuple[int, int]:
-        """Create the week's slots in one consultorio. Returns (created, already there)."""
+        """Create the week's slots in one consultorio. Returns (created, already there).
+
+        `selected` keeps only the proposed slots with those UTC starts; None creates them all.
+        """
         _require(actor, PERM_GENERATE_SLOTS)
         doctor, blocks = self._week_inputs(medico_id, semana)
         if not self._store.consultorio_is_active(consultorio_id):
             raise NotFound("Consultorio not found")
         slots = self._slots(blocks, semana)
+        if selected is not None:
+            proposed = {slot.inicio_utc for slot in slots}
+            if not selected:
+                raise ValidationFailed("Select at least one slot to create")
+            if not selected <= proposed:
+                raise ValidationFailed("The selected slots are not part of the proposal")
+            slots = [slot for slot in slots if slot.inicio_utc in selected]
         created, existing = self._store.insert_generated_slots(
             doctor.medico_id,
             consultorio_id,
