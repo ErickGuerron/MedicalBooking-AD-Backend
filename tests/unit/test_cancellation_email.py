@@ -36,7 +36,7 @@ class _Store:
         return "Ana"
 
     def cita_reminder(self, cita_id: str):
-        return self._reminder
+        return (*self._reminder, "Médico") if self._reminder else None
 
     def paid_invoice(self, pago_id: str):
         return None

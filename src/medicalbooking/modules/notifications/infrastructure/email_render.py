@@ -42,7 +42,7 @@ class EmailContext(Protocol):
 
     def cita_cancellation(self, cita_id: str) -> CitaCancellation | None: ...
 
-    def cita_reminder(self, cita_id: str) -> tuple[str, datetime] | None: ...
+    def cita_reminder(self, cita_id: str) -> tuple[str, datetime, str] | None: ...
 
     def paid_invoice(self, pago_id: str) -> tuple[str, str] | None: ...
 
@@ -72,10 +72,13 @@ def results_content(first_name: str, asset_base_url: str) -> EmailContent:
     )
 
 
-def reminder_content(first_name: str, medico: str, hora: str, asset_base_url: str) -> EmailContent:
+def reminder_content(
+    first_name: str, medico: str, hora: str, asset_base_url: str, rol: str = "Médico"
+) -> EmailContent:
     html_body = _page("recordatorio_cita.html").substitute(
         first_name=html.escape(first_name),
         medico_nombre=html.escape(medico),
+        atiende_rol=html.escape(rol),
         hora=html.escape(hora),
         asset_base_url=_base(asset_base_url),
     )
@@ -187,6 +190,7 @@ def cancellation_content(
     por_medico: bool = False,
     motivo: str | None = None,
     reembolso: tuple[str, str] | None = None,
+    rol: str = "Médico",
 ) -> EmailContent:
     """Appointment cancelled. If the doctor cancelled it, the mail says so and gives the reason.
     A paid visit
@@ -209,6 +213,7 @@ def cancellation_content(
         titulo=titulo,
         detalle=html.escape(detalle),
         medico_nombre=html.escape(medico),
+        atiende_rol=html.escape(rol),
         fecha=html.escape(fecha),
         hora=html.escape(hora),
         motivo_bloque=_motivo_html(motivo),
@@ -220,7 +225,7 @@ def cancellation_content(
     text_body = (
         f"Hola {first_name}.\n\n"
         f"{intro}\n"
-        f"Médico: {medico}\n"
+        f"{rol}: {medico}\n"
         f"Fecha: {fecha}\n"
         f"Hora: {hora}\n"
         f"{motivo_line}\n"
@@ -261,12 +266,18 @@ def doctor_cancellation_content(
 
 
 def reservation_content(
-    first_name: str, medico: str, fecha: str, hora: str, asset_base_url: str
+    first_name: str,
+    medico: str,
+    fecha: str,
+    hora: str,
+    asset_base_url: str,
+    rol: str = "Médico",
 ) -> EmailContent:
     """Appointment booked: confirms the visit with the doctor, date and hour."""
     html_body = _page("cita_reservada.html").substitute(
         first_name=html.escape(first_name),
         medico_nombre=html.escape(medico),
+        atiende_rol=html.escape(rol),
         fecha=html.escape(fecha),
         hora=html.escape(hora),
         asset_base_url=_base(asset_base_url),
@@ -274,7 +285,7 @@ def reservation_content(
     text_body = (
         f"Hola {first_name}.\n\n"
         "Tu cita está reservada:\n"
-        f"Médico: {medico}\n"
+        f"{rol}: {medico}\n"
         f"Fecha: {fecha}\n"
         f"Hora: {hora}\n\n"
         "Si necesitas cambiar algo, entra a Medilo con anticipación.\n"
@@ -310,14 +321,14 @@ def _cancellation(store: EmailContext, aggregate_id: str | None) -> CitaCancella
     return cancellation
 
 
-def _visit(store: EmailContext, aggregate_id: str | None) -> tuple[str, str, str]:
-    """Doctor, date and hour of the appointment, with the hour shown in Ecuador time."""
+def _visit(store: EmailContext, aggregate_id: str | None) -> tuple[str, str, str, str]:
+    """Who attends, date, hour (Ecuador time) and the attendant's role."""
     details = store.cita_reminder(aggregate_id or "")
     if details is None:
         raise NotificationError("APPOINTMENT_NOT_FOUND")
-    medico, inicio_utc = details
+    medico, inicio_utc, rol = details
     local = inicio_utc + ECUADOR_OFFSET
-    return medico, local.strftime("%d/%m/%Y"), local.strftime("%H:%M")
+    return medico, local.strftime("%d/%m/%Y"), local.strftime("%H:%M"), rol
 
 
 def content_for(
@@ -334,7 +345,7 @@ def content_for(
     if notification.tipo == RESULTADO_LABORATORIO:
         return results_content(first_name, asset_base_url)
     if notification.tipo == CITA_CANCELADA:
-        medico, fecha, hora = _visit(store, notification.aggregate_id)
+        medico, fecha, hora, rol = _visit(store, notification.aggregate_id)
         cancellation = _cancellation(store, notification.aggregate_id)
         return cancellation_content(
             first_name,
@@ -345,9 +356,10 @@ def content_for(
             por_medico=cancellation.por_medico,
             reembolso=refund_notice(cancellation),
             motivo=motivo_text(cancellation),
+            rol=rol,
         )
     if notification.tipo == CITA_CANCELADA_MEDICO:
-        _, fecha, hora = _visit(store, notification.aggregate_id)
+        _, fecha, hora, _ = _visit(store, notification.aggregate_id)
         cancellation = _cancellation(store, notification.aggregate_id)
         paciente = store.cita_patient_name(notification.aggregate_id or "")
         if paciente is None:
@@ -361,8 +373,8 @@ def content_for(
             motivo=motivo_text(cancellation),
         )
     if notification.tipo == CITA_RESERVADA:
-        medico, fecha, hora = _visit(store, notification.aggregate_id)
-        return reservation_content(first_name, medico, fecha, hora, asset_base_url)
+        medico, fecha, hora, rol = _visit(store, notification.aggregate_id)
+        return reservation_content(first_name, medico, fecha, hora, asset_base_url, rol)
     if notification.tipo == PAGO_COMPLETADO:
         receipt = store.paid_invoice(notification.aggregate_id or "")
         if receipt is None:
@@ -373,7 +385,7 @@ def content_for(
         download_url = invoice_download_url(notification.aggregate_id or "")
         return payment_content(first_name, number, total, asset_base_url, download_url)
     if notification.tipo == CITA_RECORDATORIO:
-        medico, _, hora = _visit(store, notification.aggregate_id)
-        return reminder_content(first_name, medico, hora, asset_base_url)
+        medico, _, hora, rol = _visit(store, notification.aggregate_id)
+        return reminder_content(first_name, medico, hora, asset_base_url, rol)
     template = TEMPLATES[notification.tipo]
     return EmailContent(subject=template.subject, text=template.text, html=template.html)
