@@ -8,7 +8,16 @@ from datetime import date, datetime, time
 from typing import Any
 
 from flask import Blueprint, Response, current_app, g, jsonify, request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    ValidationError,
+)
 
 from medicalbooking.modules.identity.presentation.routes import authenticated
 from medicalbooking.modules.scheduling.application.office_admin import OfficeAdminService
@@ -411,6 +420,9 @@ class CreateSedeRequest(BaseModel):
 
     nombre: StrictStr
     direccion: StrictStr | None = None
+    # Optional map position; the use case requires both or neither.
+    latitud: StrictInt | StrictFloat | None = None
+    longitud: StrictInt | StrictFloat | None = None
 
 
 class UpdateSedeRequest(BaseModel):
@@ -421,6 +433,8 @@ class UpdateSedeRequest(BaseModel):
     nombre: StrictStr | None = None
     direccion: StrictStr | None = None
     activo: StrictBool | None = None
+    latitud: StrictInt | StrictFloat | None = None
+    longitud: StrictInt | StrictFloat | None = None
 
 
 class CreateConsultorioRequest(BaseModel):
@@ -450,6 +464,8 @@ def _sede_json(sede: SedeDetail) -> dict[str, Any]:
         "nombre": sede.nombre,
         "direccion": sede.direccion,
         "activo": sede.activo,
+        "latitud": sede.latitud,
+        "longitud": sede.longitud,
         "consultorios": [
             {"id": c.id, "nombre": c.nombre, "activo": c.activo} for c in sede.consultorios
         ],
@@ -539,11 +555,29 @@ def list_sedes() -> tuple[Response, int]:
     return jsonify(items=[_sede_json(s) for s in sedes]), 200
 
 
+@scheduling_bp.get("/public/sedes")
+def list_public_sedes() -> tuple[Response, int]:
+    """The active sedes for the public map: name, address and position, no session needed."""
+    sedes = _offices().list_public_sedes()
+    return jsonify(
+        items=[
+            {
+                "id": s.id,
+                "nombre": s.nombre,
+                "direccion": s.direccion,
+                "latitud": s.latitud,
+                "longitud": s.longitud,
+            }
+            for s in sedes
+        ]
+    ), 200
+
+
 @scheduling_bp.post("/admin/sedes")
 @authenticated
 def create_sede() -> tuple[Response, int]:
     body = _validate(CreateSedeRequest)
-    sede = _offices().create_sede(g.actor, body.nombre, body.direccion)
+    sede = _offices().create_sede(g.actor, body.nombre, body.direccion, body.latitud, body.longitud)
     return jsonify(_sede_json(sede)), 201
 
 

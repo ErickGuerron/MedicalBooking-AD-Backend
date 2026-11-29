@@ -65,6 +65,11 @@ def _as_guid(value: object) -> uuid.UUID | None:
         return None
 
 
+def _coordinate(value: object) -> float | None:
+    """A decimal(9,6) coordinate as a float, keeping a missing one missing."""
+    return None if value is None else float(value)  # type: ignore[arg-type]
+
+
 def _canonical(value: object) -> str:
     """SQL Server returns GUIDs in upper case; the API uses lower case. Normalize both ways."""
     return str(uuid.UUID(str(value)))
@@ -304,7 +309,10 @@ class SqlSchedulingStore:
     def list_sedes(self) -> list[SedeDetail]:
         with self._engine.connect() as conn:
             sedes = conn.execute(
-                text("SELECT id, nombre, direccion, activo FROM sedes ORDER BY nombre")
+                text(
+                    "SELECT id, nombre, direccion, activo, latitud, longitud "
+                    "FROM sedes ORDER BY nombre"
+                )
             ).all()
             offices = conn.execute(
                 text("SELECT id, sede_id, nombre, activo FROM consultorios ORDER BY nombre")
@@ -323,6 +331,8 @@ class SqlSchedulingStore:
                 direccion=row.direccion,
                 activo=bool(row.activo),
                 consultorios=tuple(by_sede.get(_canonical(row.id), [])),
+                latitud=_coordinate(row.latitud),
+                longitud=_coordinate(row.longitud),
             )
             for row in sedes
         ]
@@ -333,7 +343,10 @@ class SqlSchedulingStore:
             return None
         with self._engine.connect() as conn:
             row = conn.execute(
-                text("SELECT id, nombre, direccion, activo FROM sedes WHERE id = :s"),
+                text(
+                    "SELECT id, nombre, direccion, activo, latitud, longitud "
+                    "FROM sedes WHERE id = :s"
+                ),
                 {"s": str(guid)},
             ).first()
             if row is None:
@@ -353,20 +366,50 @@ class SqlSchedulingStore:
                 ConsultorioDetail(id=_canonical(o.id), nombre=o.nombre, activo=bool(o.activo))
                 for o in offices
             ),
+            latitud=_coordinate(row.latitud),
+            longitud=_coordinate(row.longitud),
         )
 
-    def insert_sede(self, sede_id: str, nombre: str, direccion: str | None) -> None:
+    def insert_sede(
+        self,
+        sede_id: str,
+        nombre: str,
+        direccion: str | None,
+        latitud: float | None,
+        longitud: float | None,
+    ) -> None:
         with self._engine.begin() as conn:
             conn.execute(
-                text("INSERT INTO sedes (id, nombre, direccion) VALUES (:id, :n, :d)"),
-                {"id": sede_id, "n": nombre, "d": direccion},
+                text(
+                    "INSERT INTO sedes (id, nombre, direccion, latitud, longitud) "
+                    "VALUES (:id, :n, :d, :lat, :lon)"
+                ),
+                {"id": sede_id, "n": nombre, "d": direccion, "lat": latitud, "lon": longitud},
             )
 
-    def update_sede(self, sede_id: str, nombre: str, direccion: str | None, activo: bool) -> None:
+    def update_sede(
+        self,
+        sede_id: str,
+        nombre: str,
+        direccion: str | None,
+        activo: bool,
+        latitud: float | None,
+        longitud: float | None,
+    ) -> None:
         with self._engine.begin() as conn:
             conn.execute(
-                text("UPDATE sedes SET nombre = :n, direccion = :d, activo = :a WHERE id = :id"),
-                {"id": sede_id, "n": nombre, "d": direccion, "a": int(activo)},
+                text(
+                    "UPDATE sedes SET nombre = :n, direccion = :d, activo = :a, "
+                    "latitud = :lat, longitud = :lon WHERE id = :id"
+                ),
+                {
+                    "id": sede_id,
+                    "n": nombre,
+                    "d": direccion,
+                    "a": int(activo),
+                    "lat": latitud,
+                    "lon": longitud,
+                },
             )
 
     def get_consultorio(self, consultorio_id: str) -> ConsultorioOwned | None:

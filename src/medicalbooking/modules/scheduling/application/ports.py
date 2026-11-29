@@ -195,6 +195,9 @@ class SedeDetail:
     direccion: str | None
     activo: bool
     consultorios: tuple[ConsultorioDetail, ...]
+    # Optional map position. Both are set or both are None; a sede without them is not placed.
+    latitud: float | None = None
+    longitud: float | None = None
 
 
 @dataclass(frozen=True)
@@ -229,10 +232,23 @@ class OfficeStore(Protocol):
 
     def get_sede(self, sede_id: str) -> SedeDetail | None: ...
 
-    def insert_sede(self, sede_id: str, nombre: str, direccion: str | None) -> None: ...
+    def insert_sede(
+        self,
+        sede_id: str,
+        nombre: str,
+        direccion: str | None,
+        latitud: float | None,
+        longitud: float | None,
+    ) -> None: ...
 
     def update_sede(
-        self, sede_id: str, nombre: str, direccion: str | None, activo: bool
+        self,
+        sede_id: str,
+        nombre: str,
+        direccion: str | None,
+        activo: bool,
+        latitud: float | None,
+        longitud: float | None,
     ) -> None: ...
 
     def get_consultorio(self, consultorio_id: str) -> ConsultorioOwned | None: ...

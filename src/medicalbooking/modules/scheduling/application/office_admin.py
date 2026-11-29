@@ -71,6 +71,23 @@ def _direccion(value: Any) -> str | None:
     return direccion
 
 
+def _coordinate(value: Any, limit: float, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValidationFailed(f"'{field}' must be a number")
+    if not -limit <= value <= limit:
+        raise ValidationFailed(f"'{field}' must be between -{limit:g} and {limit:g}")
+    return float(value)
+
+
+def _coordinates(latitud: Any, longitud: Any) -> tuple[float | None, float | None]:
+    """Both coordinates or neither: a single one would place the sede in the wrong spot."""
+    if latitud is None and longitud is None:
+        return None, None
+    if latitud is None or longitud is None:
+        raise ValidationFailed("'latitud' and 'longitud' must be sent together")
+    return _coordinate(latitud, 90, "latitud"), _coordinate(longitud, 180, "longitud")
+
+
 def _activo(value: Any) -> bool:
     if not isinstance(value, bool):
         raise ValidationFailed("'activo' must be a boolean")
@@ -86,10 +103,24 @@ class OfficeAdminService:
         _require(actor, PERM_MANAGE_OFFICES)
         return self._store.list_sedes()
 
-    def create_sede(self, actor: AccessProfile, nombre: Any, direccion: Any) -> SedeDetail:
+    def list_public_sedes(self) -> list[SedeDetail]:
+        """The active sedes for the public map. No session: only what a patient may see."""
+        return [sede for sede in self._store.list_sedes() if sede.activo]
+
+    def create_sede(
+        self,
+        actor: AccessProfile,
+        nombre: Any,
+        direccion: Any,
+        latitud: Any = None,
+        longitud: Any = None,
+    ) -> SedeDetail:
         _require(actor, PERM_MANAGE_OFFICES)
         sede_id = str(uuid.uuid4())
-        self._store.insert_sede(sede_id, _nombre(nombre, SEDE_NOMBRE_MAX), _direccion(direccion))
+        lat, lon = _coordinates(latitud, longitud)
+        self._store.insert_sede(
+            sede_id, _nombre(nombre, SEDE_NOMBRE_MAX), _direccion(direccion), lat, lon
+        )
         return self._sede(sede_id)
 
     def update_sede(
@@ -104,9 +135,15 @@ class OfficeAdminService:
             _direccion(changes["direccion"]) if "direccion" in changes else current.direccion
         )
         activo = _activo(changes["activo"]) if "activo" in changes else current.activo
+        latitud, longitud = current.latitud, current.longitud
+        if "latitud" in changes or "longitud" in changes:
+            # A partial change is checked against the stored partner, so one side never lands alone.
+            latitud, longitud = _coordinates(
+                changes.get("latitud", current.latitud), changes.get("longitud", current.longitud)
+            )
         if current.activo and not activo:
             self._guard_deactivation([c.id for c in current.consultorios])
-        self._store.update_sede(sede_id, nombre, direccion, activo)
+        self._store.update_sede(sede_id, nombre, direccion, activo, latitud, longitud)
         return self._sede(sede_id)
 
     def create_consultorio(self, actor: AccessProfile, sede_id: str, nombre: Any) -> SedeDetail:
