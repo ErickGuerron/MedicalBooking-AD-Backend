@@ -21,6 +21,7 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_agendas_un_responsable')
   ALTER TABLE [agendas] ADD CONSTRAINT [CK_agendas_un_responsable] CHECK (
-    ([medico_id] IS NULL) <> ([laboratorista_id] IS NULL)
+    ([medico_id] IS NOT NULL AND [laboratorista_id] IS NULL)
+    OR ([medico_id] IS NULL AND [laboratorista_id] IS NOT NULL)
   );
 GO
