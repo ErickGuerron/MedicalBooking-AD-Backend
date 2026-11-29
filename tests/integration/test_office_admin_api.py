@@ -213,3 +213,45 @@ def test_work_hours_listing_still_shows_only_active_consultorios(
     items = listed.get_json()["items"]
     assert all(set(item) == {"id", "nombre", "sede"} for item in items)
     assert hidden not in {item["id"] for item in items}
+
+
+def test_sede_coordinates_round_trip_and_the_public_map_lists_only_active_sedes(
+    app: Flask, engine: Engine, admin: dict[str, str]
+) -> None:
+    client = app.test_client()
+    created = client.post(
+        "/api/v1/admin/sedes",
+        json={
+            "nombre": f"Sede Mapa {uuid.uuid4().hex[:8]}",
+            "direccion": "Av. Test 1",
+            "latitud": -0.2201,
+            "longitud": -78.5123,
+        },
+        headers=admin,
+    )
+    assert created.status_code == 201
+    sede = created.get_json()
+    assert (sede["latitud"], sede["longitud"]) == (-0.2201, -78.5123)
+
+    public = client.get("/api/v1/public/sedes")
+    assert public.status_code == 200
+    placed = {item["id"]: item for item in public.get_json()["items"]}
+    assert placed[sede["id"]] == {
+        "id": sede["id"],
+        "nombre": sede["nombre"],
+        "direccion": "Av. Test 1",
+        "latitud": -0.2201,
+        "longitud": -78.5123,
+    }
+
+    half = client.post(
+        "/api/v1/admin/sedes", json={"nombre": "Solo latitud", "latitud": 0.1}, headers=admin
+    )
+    assert half.status_code == 422
+
+    deactivated = client.patch(
+        f"/api/v1/admin/sedes/{sede['id']}", json={"activo": False}, headers=admin
+    )
+    assert deactivated.status_code == 200
+    after = {item["id"] for item in client.get("/api/v1/public/sedes").get_json()["items"]}
+    assert sede["id"] not in after

@@ -139,6 +139,8 @@ def office_admin_fragment() -> dict[str, Any]:
                         "id": {"type": "string", "format": "uuid"},
                         "nombre": {"type": "string", "maxLength": 150},
                         "direccion": {"type": ["string", "null"], "maxLength": 300},
+                        "latitud": {"type": ["number", "null"], "minimum": -90, "maximum": 90},
+                        "longitud": {"type": ["number", "null"], "minimum": -180, "maximum": 180},
                         "activo": {"type": "boolean"},
                         "consultorios": {
                             "type": "array",
@@ -168,6 +170,8 @@ def office_admin_fragment() -> dict[str, Any]:
                     "properties": {
                         "nombre": {"type": "string", "maxLength": 150},
                         "direccion": {"type": ["string", "null"], "maxLength": 300},
+                        "latitud": {"type": ["number", "null"], "minimum": -90, "maximum": 90},
+                        "longitud": {"type": ["number", "null"], "minimum": -180, "maximum": 180},
                     },
                 },
                 "SedeUpdate": {
@@ -177,6 +181,8 @@ def office_admin_fragment() -> dict[str, Any]:
                     "properties": {
                         "nombre": {"type": "string", "maxLength": 150},
                         "direccion": {"type": ["string", "null"], "maxLength": 300},
+                        "latitud": {"type": ["number", "null"], "minimum": -90, "maximum": 90},
+                        "longitud": {"type": ["number", "null"], "minimum": -180, "maximum": 180},
                         "activo": {"type": "boolean"},
                     },
                 },
