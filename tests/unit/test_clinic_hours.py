@@ -29,8 +29,8 @@ def block(day: int, start: str, end: str) -> WorkBlock:
     [
         ("08:00", "MANANA"),
         ("09:30", "MANANA"),
-        ("10:00", None),
-        ("11:30", None),
+        ("10:00", "MANANA"),
+        ("11:30", "MANANA"),
         ("12:00", "TARDE"),
         ("16:30", "TARDE"),
         ("17:00", None),
@@ -75,13 +75,13 @@ def test_consultation_slots_fill_the_afternoon_block() -> None:
     assert starts == [time(13, 0), time(13, 45)]
 
 
-def test_a_morning_slot_must_end_before_the_sample_window_closes() -> None:
-    starts = slot_starts(block(0, "09:30", "10:30"), duration_min=30)
+def test_the_sample_window_closes_at_noon_and_consultations_start_there() -> None:
+    starts = slot_starts(block(0, "11:30", "12:30"), duration_min=30)
 
-    assert starts == [time(9, 30)]
+    assert starts == [time(11, 30), time(12, 0)]
 
 
 def test_a_slot_that_would_end_after_the_work_block_is_not_offered() -> None:
     starts = slot_starts(block(0, "11:30", "12:45"), duration_min=30)
 
-    assert starts == [time(12, 0)]
+    assert starts == [time(11, 30), time(12, 0)]

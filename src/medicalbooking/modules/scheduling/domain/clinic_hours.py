@@ -1,6 +1,6 @@
 """Clinic hours and the two windows of the day.
 
-Sample collection happens in the morning, until 10:00; medical consultations in the afternoon.
+Sample collection happens in the morning, until 12:00; medical consultations in the afternoon.
 A slot belongs to exactly one window, and a service can only be booked into the window it
 belongs to. Branch time is UTC-5 with no daylight saving, as in the rest of the scheduling code.
 """
@@ -20,10 +20,10 @@ CLINIC_OPENS = time(8, 0)
 CLINIC_CLOSES = time(17, 0)
 
 # Franja names are the values stored in servicios_medicos.franja.
-MANANA = "MANANA"  # sample collection: slots that start from 08:00 and end by 10:00
+MANANA = "MANANA"  # sample collection: slots that start from 08:00 and end by 12:00
 TARDE = "TARDE"  # consultations: slots that start from 12:00 and end by 17:00 (ASSUMPTION)
 FRANJAS: dict[str, tuple[time, time]] = {
-    MANANA: (time(8, 0), time(10, 0)),
+    MANANA: (time(8, 0), time(12, 0)),
     TARDE: (time(12, 0), time(17, 0)),
 }
 

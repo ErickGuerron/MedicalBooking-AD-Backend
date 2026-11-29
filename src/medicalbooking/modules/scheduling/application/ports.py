@@ -288,6 +288,20 @@ class SchedulingStore(Protocol):
 
     def confirm_week(self, medico_id: str, semana: date, now: datetime) -> None: ...
 
+    def unconfirm_week(self, medico_id: str, semana: date) -> None: ...
+
+    def version_starts_on(self, medico_id: str, day: date) -> bool:
+        """Whether hours were declared with effect from exactly that day."""
+        ...
+
+    def slot_starts_with_history(self, medico_id: str, since: datetime) -> set[datetime]:
+        """UTC starts from `since` on that have an appointment record, in any state."""
+        ...
+
+    def delete_slots(self, medico_id: str, starts: list[datetime]) -> None:
+        """Remove the doctor's slots at these UTC starts, only those with no appointment record."""
+        ...
+
     def consultorio_is_active(self, consultorio_id: str) -> bool: ...
 
     def insert_generated_slots(

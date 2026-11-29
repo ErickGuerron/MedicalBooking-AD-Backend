@@ -11,7 +11,7 @@ import pytest
 from medicalbooking.modules.identity.application.ports import AccessProfile
 from medicalbooking.modules.scheduling.application.ports import DoctorProfile
 from medicalbooking.modules.scheduling.application.work_hours import WorkHoursService
-from medicalbooking.modules.scheduling.domain.clinic_hours import WorkBlock
+from medicalbooking.modules.scheduling.domain.clinic_hours import BRANCH_TZ, WorkBlock
 from medicalbooking.modules.scheduling.domain.policies import (
     PERM_DECLARE_HOURS,
     PERM_GENERATE_SLOTS,
@@ -35,6 +35,8 @@ class FakeHoursStore:
     last_effective: date | None = None
     consultorios: set[str] = field(default_factory=set)
     slots: set[tuple[str, datetime]] = field(default_factory=set)
+    # Slots with an appointment record: (medico, UTC start).
+    booked: set[tuple[str, datetime]] = field(default_factory=set)
     # Weeks whose slots the administrator generated: (medico, Monday).
     confirmed: set[tuple[str, date]] = field(default_factory=set)
     audit: list = field(default_factory=list)
@@ -78,6 +80,20 @@ class FakeHoursStore:
                 self.slots.add((medico_id, start))
                 created += 1
         return created, len(slots) - created
+
+    def unconfirm_week(self, medico_id, semana):
+        self.confirmed.discard((medico_id, semana))
+
+    def version_starts_on(self, medico_id, day):
+        return day in self.versions.get(medico_id, {})
+
+    def slot_starts_with_history(self, medico_id, since):
+        return {start for (medico, start) in self.booked if medico == medico_id and start >= since}
+
+    def delete_slots(self, medico_id, starts):
+        for start in starts:
+            if (medico_id, start) in self.slots and (medico_id, start) not in self.booked:
+                self.slots.discard((medico_id, start))
 
     def record_audit(self, event):
         self.audit.append(event)
@@ -189,7 +205,7 @@ def test_the_week_offers_one_hour_slots_in_each_window() -> None:
     assert all(item.fin_utc - item.inicio_utc == timedelta(minutes=60) for item in proposal)
 
 
-def test_a_morning_block_from_nine_to_twelve_offers_only_the_sample_hour() -> None:
+def test_a_morning_block_from_nine_to_twelve_offers_three_sample_hours() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
     store.blocks[medico.medico_id] = [_block(0, "09:00", "12:00")]
@@ -197,7 +213,9 @@ def test_a_morning_block_from_nine_to_twelve_offers_only_the_sample_hour() -> No
     proposal = _service(store).propose_week(_admin(), medico.medico_id, MONDAY)
 
     assert [(item.inicio_utc.astimezone(UTC).hour, item.franja) for item in proposal] == [
-        (14, "MANANA")
+        (14, "MANANA"),
+        (15, "MANANA"),
+        (16, "MANANA"),
     ]
 
 
@@ -371,3 +389,147 @@ def test_a_week_without_declared_hours_is_not_confirmed_by_generating_it_elsewhe
     service.generate_week(_admin(), medico.medico_id, CONSULTORIO, date(2026, 11, 23))
 
     assert service.get_my_work_hours(doctor).proximo_confirmado is False
+
+
+# ---------- the doctor changes the week in progress, two hours ahead ----------
+
+# Wednesday 25 November 2026, 12:30 branch time (17:30 UTC): the cutoff is 14:30.
+WEDNESDAY_NOW = datetime(2026, 11, 25, 17, 30, tzinfo=UTC)
+WEDNESDAY = date(2026, 11, 25)
+WEEK_MONDAY = date(2026, 11, 23)
+
+
+def _at_wednesday_1230(store: FakeHoursStore) -> WorkHoursService:
+    return WorkHoursService(store=store, clock=lambda: WEDNESDAY_NOW)
+
+
+def _branch_start(day: date, hour: int) -> datetime:
+    return datetime(day.year, day.month, day.day, hour, 0, tzinfo=BRANCH_TZ).astimezone(UTC)
+
+
+def test_the_week_in_progress_changes_from_today_and_next_week_keeps_its_hours() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    doctor = _doctor_user(store, medico)
+    store.blocks[medico.medico_id] = [_block(0, "12:00", "17:00"), _block(2, "15:00", "17:00")]
+
+    _at_wednesday_1230(store).set_current_week_hours(
+        doctor,
+        [_block(0, "12:00", "17:00"), _block(2, "15:00", "17:00"), _block(4, "12:00", "13:00")],
+    )
+
+    assert store.get_work_blocks(medico.medico_id, WEDNESDAY) == [
+        _block(0, "12:00", "17:00"),
+        _block(2, "15:00", "17:00"),
+        _block(4, "12:00", "13:00"),
+    ]
+    assert store.get_work_blocks(medico.medico_id, NEXT_MONDAY) == [
+        _block(0, "12:00", "17:00"),
+        _block(2, "15:00", "17:00"),
+    ]
+
+
+def test_hours_starting_within_two_hours_cannot_change() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    doctor = _doctor_user(store, medico)
+    store.blocks[medico.medico_id] = [_block(2, "14:00", "16:00")]
+
+    # The 14:00 slot starts before the 14:30 cutoff: removing it is refused.
+    with pytest.raises(ValidationFailed):
+        _at_wednesday_1230(store).set_current_week_hours(doctor, [_block(2, "15:00", "16:00")])
+
+
+def test_a_removed_hour_with_an_appointment_is_refused() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    doctor = _doctor_user(store, medico)
+    store.blocks[medico.medico_id] = [_block(2, "15:00", "17:00")]
+    store.slots.add((medico.medico_id, _branch_start(WEDNESDAY, 16)))
+    store.booked.add((medico.medico_id, _branch_start(WEDNESDAY, 16)))
+
+    with pytest.raises(Conflict):
+        _at_wednesday_1230(store).set_current_week_hours(doctor, [_block(2, "15:00", "16:00")])
+
+
+def test_free_slots_of_removed_hours_are_deleted_and_the_week_is_unconfirmed() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    doctor = _doctor_user(store, medico)
+    store.blocks[medico.medico_id] = [_block(2, "15:00", "17:00")]
+    store.slots.update(
+        {
+            (medico.medico_id, _branch_start(WEDNESDAY, 15)),
+            (medico.medico_id, _branch_start(WEDNESDAY, 16)),
+        }
+    )
+    store.confirmed.add((medico.medico_id, WEEK_MONDAY))
+
+    _at_wednesday_1230(store).set_current_week_hours(doctor, [_block(2, "15:00", "16:00")])
+
+    assert store.slots == {(medico.medico_id, _branch_start(WEDNESDAY, 15))}
+    assert (medico.medico_id, WEEK_MONDAY) not in store.confirmed
+
+
+def test_the_administrator_plans_the_changed_week_from_the_new_hours() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    doctor = _doctor_user(store, medico)
+    store.blocks[medico.medico_id] = [_block(2, "15:00", "17:00")]
+    service = _at_wednesday_1230(store)
+    service.set_current_week_hours(
+        doctor, [_block(2, "15:00", "16:00"), _block(4, "12:00", "13:00")]
+    )
+    store.consultorios.add(CONSULTORIO)
+
+    proposal = service.propose_week(_admin(), medico.medico_id, WEEK_MONDAY)
+
+    starts = {item.inicio_utc for item in proposal}
+    assert _branch_start(WEDNESDAY, 15) in starts
+    assert _branch_start(WEDNESDAY, 16) not in starts
+    assert _branch_start(date(2026, 11, 27), 12) in starts
+
+
+# ---------- the administrator edits the proposal before creating it ----------
+
+
+def test_only_the_selected_proposed_slots_are_created() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    store.blocks[medico.medico_id] = [_block(0, "08:00", "10:00"), _block(0, "12:00", "13:00")]
+
+    created, _ = _service(store).generate_week(
+        _admin(),
+        medico.medico_id,
+        CONSULTORIO,
+        MONDAY,
+        {_branch_start(MONDAY, 9), _branch_start(MONDAY, 12)},
+    )
+
+    assert created == 2
+    assert {start for _doctor_id, start in store.slots} == {
+        _branch_start(MONDAY, 9),
+        _branch_start(MONDAY, 12),
+    }
+
+
+def test_a_selection_outside_the_proposal_is_refused() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    store.blocks[medico.medico_id] = [_block(0, "09:00", "10:00")]
+
+    with pytest.raises(ValidationFailed):
+        _service(store).generate_week(
+            _admin(), medico.medico_id, CONSULTORIO, MONDAY, {_branch_start(MONDAY, 15)}
+        )
+    assert not store.confirmed
+
+
+def test_an_empty_selection_creates_nothing_and_does_not_confirm_the_week() -> None:
+    store = FakeHoursStore()
+    medico = _doctor(store)
+    store.blocks[medico.medico_id] = [_block(0, "09:00", "10:00")]
+
+    with pytest.raises(ValidationFailed):
+        _service(store).generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY, set())
+    assert not store.confirmed
