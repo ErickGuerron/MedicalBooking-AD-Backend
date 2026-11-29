@@ -8,7 +8,7 @@ outbox rows commit with the appointment or not at all. Parameterized SQL only.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import Connection, Engine, bindparam, text
 from sqlalchemy.exc import IntegrityError
@@ -40,6 +40,7 @@ from medicalbooking.modules.scheduling.application.ports import (
 )
 from medicalbooking.modules.scheduling.domain.clinic_hours import (
     FRANJAS,
+    SLOT_MINUTES,
     WorkBlock,
     declared_hours_payload,
 )
@@ -632,6 +633,25 @@ class SqlSchedulingStore:
         slots: list[tuple[datetime, datetime]],
     ) -> tuple[int, int]:
         with self._engine.begin() as conn:
+            if slots:
+                # Free slots longer than the grid step are replaced by the grid. Slots that have an
+                # appointment record are kept as they are.
+                conn.execute(
+                    text(
+                        "DELETE x FROM horarios_disponibles x "
+                        "JOIN agendas a ON a.id = x.agenda_id "
+                        "WHERE a.medico_id = :m AND x.estado = 'DISPONIBLE' "
+                        "AND x.inicio_utc >= :lo AND x.fin_utc <= :hi "
+                        "AND DATEDIFF(minute, x.inicio_utc, x.fin_utc) > :paso "
+                        "AND NOT EXISTS (SELECT 1 FROM citas c WHERE c.horario_id = x.id)"
+                    ),
+                    {
+                        "m": medico_id,
+                        "lo": _utc_naive(min(start for start, _ in slots)),
+                        "hi": _utc_naive(max(end for _, end in slots)),
+                        "paso": SLOT_MINUTES,
+                    },
+                )
             agenda = conn.execute(
                 text(
                     "SELECT TOP 1 id FROM agendas WHERE medico_id = :m AND consultorio_id = :c "
@@ -680,8 +700,24 @@ class SqlSchedulingStore:
             ).first()
         return row.franja if row else None
 
+    def service_duration(self, servicio_id: str) -> int | None:
+        if _as_guid(servicio_id) is None:
+            return None
+        with self._engine.connect() as conn:
+            return conn.execute(
+                text("SELECT duracion_min FROM servicios_medicos WHERE id = :s"), {"s": servicio_id}
+            ).scalar()
+
     def list_available(
-        self, start, end, medico_id, limit, especialidad_id=None, franja=None, now=None
+        self,
+        start,
+        end,
+        medico_id,
+        limit,
+        especialidad_id=None,
+        franja=None,
+        now=None,
+        duracion_min=None,
     ) -> list[AvailableSlot]:
         # A slot still held by a pending appointment whose hold ended is free as well: booking it
         # releases that hold first (see _reserve_once), so the patient never waits for the sweep.
@@ -725,6 +761,23 @@ class SqlSchedulingStore:
             local = "CAST(DATEADD(hour, -5, h.inicio_utc) AS time)"
             sql += f"AND {local} >= :franja_ini AND {local} < :franja_fin "
             params["franja_ini"], params["franja_fin"] = FRANJAS[franja]
+        if duracion_min is not None:
+            # The service is free for its whole duration: no other slot overlaps it, and the grid
+            # covers its last grid step. Expired holds on other slots are freed by the sweep.
+            sql += (
+                "AND NOT EXISTS (SELECT 1 FROM horarios_disponibles x "
+                "JOIN agendas ax ON ax.id = x.agenda_id "
+                "WHERE ax.medico_id = m.id AND x.id <> h.id AND x.estado <> 'DISPONIBLE' "
+                "AND x.inicio_utc < DATEADD(minute, :dur, h.inicio_utc) "
+                "AND x.fin_utc > h.inicio_utc) "
+                "AND EXISTS (SELECT 1 FROM horarios_disponibles y "
+                "JOIN agendas ay ON ay.id = y.agenda_id "
+                "WHERE ay.medico_id = m.id "
+                "AND y.inicio_utc <= DATEADD(minute, :ultimo, h.inicio_utc) "
+                "AND y.fin_utc >= DATEADD(minute, :dur, h.inicio_utc)) "
+            )
+            params["dur"] = int(duracion_min)
+            params["ultimo"] = int(duracion_min) - SLOT_MINUTES
         sql += "ORDER BY h.inicio_utc"
         with self._engine.connect() as conn:
             rows = conn.execute(text(sql), params).all()
@@ -1075,14 +1128,9 @@ class SqlSchedulingStore:
                 if patient is None:
                     return ReserveOutcome(ReserveStatus.NO_PATIENT_PROFILE, None)
                 _release_expired_hold(conn, command.horario_id, _utc_naive(command.now))
-                claimed = conn.execute(
-                    text(
-                        "UPDATE horarios_disponibles SET estado = 'RESERVADO' "
-                        "WHERE id = :h AND estado = 'DISPONIBLE' AND inicio_utc > :ahora"
-                    ),
-                    {"h": command.horario_id, "ahora": _utc_naive(command.now)},
-                ).rowcount
-                if claimed != 1:
+                if not _claim_slots(
+                    conn, command.horario_id, command.servicio_id, _utc_naive(command.now)
+                ):
                     return ReserveOutcome(ReserveStatus.SLOT_UNAVAILABLE, None)
                 conn.execute(
                     text(
@@ -1185,13 +1233,7 @@ class SqlSchedulingStore:
             ).rowcount
             if updated != 1:
                 return CancelOutcome(CancelStatus.NOT_CANCELLABLE, None)
-            conn.execute(
-                text(
-                    "UPDATE horarios_disponibles SET estado = 'DISPONIBLE' "
-                    "WHERE id = :h AND estado = 'RESERVADO'"
-                ),
-                {"h": row.horario_id},
-            )
+            _free_appointment_slots(conn, command.appointment_id)
             _history(
                 conn, command.appointment_id, command.actor_user_id, row.estado, _CANCELLED, now
             )
@@ -1296,13 +1338,7 @@ def _expire_one(conn, row, moment: datetime) -> None:
     if expired != 1:
         # The row is locked by this transaction, so this cannot happen: fail loudly.
         raise RuntimeError("Locked hold changed state during expiration")
-    conn.execute(
-        text(
-            "UPDATE horarios_disponibles SET estado = 'DISPONIBLE' "
-            "WHERE id = :h AND estado = 'RESERVADO'"
-        ),
-        {"h": row.horario_id},
-    )
+    _free_appointment_slots(conn, appointment_id)
     _history(conn, appointment_id, None, _BOOKED, "EXPIRADA", moment)
     _outbox(
         conn,
@@ -1316,6 +1352,92 @@ def _expire_one(conn, row, moment: datetime) -> None:
         moment,
     )
     emit_cita_snapshot(conn, appointment_id, moment)
+
+
+def _claim_slots(conn, horario_id: str, servicio_id: str, now: datetime) -> bool:
+    """Reserve every free slot the service takes, from this one on. All or nothing: a False answer
+    means the caller's transaction must roll back, so nothing stays claimed."""
+    start = conn.execute(
+        text(
+            "SELECT h.inicio_utc, a.medico_id FROM horarios_disponibles h "
+            "JOIN agendas a ON a.id = h.agenda_id WHERE h.id = :h"
+        ),
+        {"h": horario_id},
+    ).first()
+    duration = conn.execute(
+        text("SELECT duracion_min FROM servicios_medicos WHERE id = :s"), {"s": servicio_id}
+    ).scalar()
+    if start is None or duration is None or start.inicio_utc <= now:
+        return False
+    begins, ends = start.inicio_utc, start.inicio_utc + timedelta(minutes=duration)
+    for row in _slots_overlapping(conn, start.medico_id, begins, ends):
+        if row.estado != "DISPONIBLE":
+            # An expired hold on an overlapping slot is released first, as the start slot is.
+            _release_expired_hold(conn, row.id, now)
+    rows = _slots_overlapping(conn, start.medico_id, begins, ends)
+    if not _covers(rows, begins, ends) or any(row.estado != "DISPONIBLE" for row in rows):
+        return False
+    for row in rows:
+        claimed = conn.execute(
+            text(
+                "UPDATE horarios_disponibles SET estado = 'RESERVADO' "
+                "WHERE id = :h AND estado = 'DISPONIBLE'"
+            ),
+            {"h": row.id},
+        ).rowcount
+        if claimed != 1:
+            return False
+    return True
+
+
+def _slots_overlapping(conn, medico_id, begins: datetime, ends: datetime) -> list:
+    return conn.execute(
+        text(
+            "SELECT x.id, x.estado, x.inicio_utc, x.fin_utc FROM horarios_disponibles x "
+            "WITH (UPDLOCK, ROWLOCK) JOIN agendas a ON a.id = x.agenda_id "
+            "WHERE a.medico_id = :m AND x.inicio_utc < :fin AND x.fin_utc > :ini "
+            "ORDER BY x.inicio_utc"
+        ),
+        {"m": medico_id, "ini": begins, "fin": ends},
+    ).all()
+
+
+def _covers(rows: list, begins: datetime, ends: datetime) -> bool:
+    """True when the slots, ordered by start, leave no gap between begins and ends."""
+    covered_until = begins
+    for row in rows:
+        if row.inicio_utc > covered_until:
+            break
+        covered_until = max(covered_until, row.fin_utc)
+    return covered_until >= ends
+
+
+def _free_appointment_slots(conn, appointment_id: str) -> None:
+    """Free every slot the appointment holds: from its start, for the length of its service."""
+    booked = conn.execute(
+        text(
+            "SELECT h.inicio_utc, a.medico_id, s.duracion_min FROM citas c "
+            "JOIN horarios_disponibles h ON h.id = c.horario_id "
+            "JOIN agendas a ON a.id = h.agenda_id "
+            "JOIN servicios_medicos s ON s.id = c.servicio_id WHERE c.id = :c"
+        ),
+        {"c": appointment_id},
+    ).first()
+    if booked is None:
+        return
+    conn.execute(
+        text(
+            "UPDATE x SET estado = 'DISPONIBLE' FROM horarios_disponibles x "
+            "JOIN agendas a ON a.id = x.agenda_id "
+            "WHERE a.medico_id = :m AND x.estado = 'RESERVADO' "
+            "AND x.inicio_utc < :fin AND x.fin_utc > :ini"
+        ),
+        {
+            "m": booked.medico_id,
+            "ini": booked.inicio_utc,
+            "fin": booked.inicio_utc + timedelta(minutes=booked.duracion_min),
+        },
+    )
 
 
 def _release_expired_hold(conn, horario_id: str, moment: datetime) -> None:

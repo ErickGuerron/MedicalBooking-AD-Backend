@@ -317,6 +317,8 @@ class SchedulingStore(Protocol):
 
     def service_franja(self, servicio_id: str) -> str | None: ...
 
+    def service_duration(self, servicio_id: str) -> int | None: ...
+
     def list_available(
         self,
         start: datetime,
@@ -326,6 +328,7 @@ class SchedulingStore(Protocol):
         especialidad_id: int | None = None,
         franja: str | None = None,
         now: datetime | None = None,
+        duracion_min: int | None = None,
     ) -> list[AvailableSlot]:
         """Free slots in the window. With `now`, a slot whose pending hold ended by `now` also
         counts as free; booking it releases that hold first."""

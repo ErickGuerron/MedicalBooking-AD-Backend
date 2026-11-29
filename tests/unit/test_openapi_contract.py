@@ -23,6 +23,7 @@ EXPECTED_PATHS = {
     "/api/v1/users",
     "/api/v1/availability",
     "/api/v1/me/horario-trabajo",
+    "/api/v1/me/horario-trabajo/semana-actual",
     "/api/v1/admin/medicos/{medico_id}/horario-trabajo",
     "/api/v1/admin/consultorios",
     "/api/v1/admin/consultorios/{consultorio_id}",
