@@ -37,6 +37,9 @@ from medicalbooking.shared.domain.errors import Conflict, Forbidden, NotFound, V
 MAX_WEEKS_AHEAD = 12
 # Hours that start within this margin from now cannot change in the week in progress.
 CURRENT_WEEK_LOCK = timedelta(hours=2)
+# Stable codes the staff app shows as its own messages.
+FUERA_DEL_MARGEN = "FUERA_DEL_MARGEN"
+HORARIO_CON_CITAS = "HORARIO_CON_CITAS"
 
 
 def next_monday(today: date) -> date:
@@ -116,10 +119,15 @@ class WorkHoursService:
         before = _week_starts(self._store.get_work_blocks(doctor.medico_id, today), semana)
         after = _week_starts(blocks, semana)
         if {s for s in before if s < corte} != {s for s in after if s < corte}:
-            raise ValidationFailed("Hours that start within two hours or have passed cannot change")
+            raise ValidationFailed(
+                "Hours that start within two hours or have passed cannot change",
+                code=FUERA_DEL_MARGEN,
+            )
         removed = {s for s in before - after if s >= corte}
         if removed & self._store.slot_starts_with_history(doctor.medico_id, corte):
-            raise Conflict("There are appointments in the hours you are removing")
+            raise Conflict(
+                "There are appointments in the hours you are removing", code=HORARIO_CON_CITAS
+            )
         next_monday = semana + timedelta(days=7)
         if not self._store.version_starts_on(doctor.medico_id, next_monday):
             # Next week keeps the hours it has; the change below applies from today on.
