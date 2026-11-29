@@ -192,7 +192,7 @@ def test_an_administrator_cannot_declare_hours_for_a_doctor() -> None:
 NEXT_MONDAY = date(2026, 11, 30)
 
 
-def test_the_week_offers_one_hour_slots_in_each_window() -> None:
+def test_a_doctor_is_offered_consultation_slots_only_in_the_afternoon() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
     store.blocks[medico.medico_id] = [_block(0, "08:00", "10:30"), _block(0, "12:00", "13:00")]
@@ -202,40 +202,36 @@ def test_the_week_offers_one_hour_slots_in_each_window() -> None:
     utc_minutes = [
         item.inicio_utc.astimezone(UTC).hour * 60 + item.inicio_utc.minute for item in proposal
     ]
-    # 15-minute grid: 08:00-10:15 (samples, UTC 13:00-15:15) and 12:00-12:45 (UTC 17:00).
-    assert utc_minutes == [780 + 15 * i for i in range(10)] + [1020 + 15 * i for i in range(4)]
-    assert [item.franja for item in proposal] == ["MANANA"] * 10 + ["TARDE"] * 4
+    # Sample hours (before noon) belong to the laboratory; the 12:00-12:45 steps (UTC 17:00) remain.
+    assert utc_minutes == [1020 + 15 * i for i in range(4)]
+    assert [item.franja for item in proposal] == ["TARDE"] * 4
     assert all(item.fin_utc - item.inicio_utc == timedelta(minutes=15) for item in proposal)
 
 
-def test_a_morning_block_from_nine_to_twelve_offers_every_grid_step() -> None:
+def test_a_morning_block_gives_a_doctor_no_slots() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
     store.blocks[medico.medico_id] = [_block(0, "09:00", "12:00")]
 
     proposal = _service(store).propose_week(_admin(), medico.medico_id, MONDAY)
 
-    # 09:00-11:45 branch time (UTC 14:00-16:45): twelve 15-minute steps, all in the morning window.
-    assert [
-        item.inicio_utc.astimezone(UTC).hour * 60 + item.inicio_utc.minute for item in proposal
-    ] == [840 + 15 * i for i in range(12)]
-    assert {item.franja for item in proposal} == {"MANANA"}
+    assert proposal == []
 
 
 def test_a_slot_that_already_started_is_not_proposed() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
-    store.blocks[medico.medico_id] = [_block(0, "08:00", "10:00")]
-    # The clock says 08:20 branch time on Monday: the 08:00 and 08:15 steps have started.
+    store.blocks[medico.medico_id] = [_block(0, "14:00", "15:00")]
+    # The clock says 14:20 branch time on Monday: the 14:00 and 14:15 steps have started.
     service = WorkHoursService(
-        store=store, clock=lambda: datetime(2026, 11, 23, 13, 20, tzinfo=UTC)
+        store=store, clock=lambda: datetime(2026, 11, 23, 19, 20, tzinfo=UTC)
     )
 
     proposal = service.propose_week(_admin(), medico.medico_id, MONDAY)
 
     assert [
         item.inicio_utc.astimezone(UTC).hour * 60 + item.inicio_utc.minute for item in proposal
-    ] == [810, 825, 840, 855, 870, 885]
+    ] == [1170, 1185]
 
 
 def test_a_doctor_without_declared_hours_cannot_be_scheduled() -> None:
@@ -263,7 +259,7 @@ def test_a_week_starts_on_monday_and_cannot_be_long_past_or_too_far_ahead() -> N
 def test_the_current_week_can_still_be_planned() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
-    store.blocks[medico.medico_id] = [_block(0, "08:00", "09:00")]
+    store.blocks[medico.medico_id] = [_block(0, "12:00", "13:00")]
 
     proposal = _service(store).propose_week(_admin(), medico.medico_id, MONDAY)
 
@@ -284,14 +280,14 @@ def test_an_unknown_or_inactive_doctor_is_not_found() -> None:
 def test_generation_creates_the_week_and_is_idempotent() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
-    store.blocks[medico.medico_id] = [_block(0, "08:00", "10:00"), _block(2, "12:00", "13:00")]
+    store.blocks[medico.medico_id] = [_block(0, "12:00", "13:00"), _block(2, "12:00", "13:00")]
     service = _service(store)
 
     first = service.generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY)
     second = service.generate_week(_admin(), medico.medico_id, CONSULTORIO, MONDAY)
 
-    assert first == (12, 0)
-    assert second == (0, 12)
+    assert first == (8, 0)
+    assert second == (0, 8)
 
 
 def test_generation_needs_an_active_consultorio() -> None:
@@ -341,13 +337,13 @@ def test_a_change_applies_from_next_monday_and_never_reaches_the_week_in_progres
 def test_the_planned_week_keeps_the_hours_it_was_planned_with() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
-    store.versions[medico.medico_id] = {date(1900, 1, 1): [_block(0, "08:00", "09:00")]}
+    store.versions[medico.medico_id] = {date(1900, 1, 1): [_block(0, "12:00", "13:00")]}
     store.versions[medico.medico_id][date(2026, 11, 30)] = [_block(0, "14:00", "15:00")]
 
     current = _service(store).propose_week(_admin(), medico.medico_id, MONDAY)
     following = _service(store).propose_week(_admin(), medico.medico_id, date(2026, 11, 30))
 
-    assert [item.inicio_utc.astimezone(UTC).hour for item in current] == [13] * 4
+    assert [item.inicio_utc.astimezone(UTC).hour for item in current] == [17] * 4
     assert [item.inicio_utc.astimezone(UTC).hour for item in following] == [19] * 4
 
 
@@ -502,20 +498,20 @@ def test_the_administrator_plans_the_changed_week_from_the_new_hours() -> None:
 def test_only_the_selected_proposed_slots_are_created() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
-    store.blocks[medico.medico_id] = [_block(0, "08:00", "10:00"), _block(0, "12:00", "13:00")]
+    store.blocks[medico.medico_id] = [_block(0, "12:00", "13:00"), _block(0, "15:00", "16:00")]
 
     created, _ = _service(store).generate_week(
         _admin(),
         medico.medico_id,
         CONSULTORIO,
         MONDAY,
-        {_branch_start(MONDAY, 9), _branch_start(MONDAY, 12)},
+        {_branch_start(MONDAY, 12), _branch_start(MONDAY, 15)},
     )
 
     assert created == 2
     assert {start for _doctor_id, start in store.slots} == {
-        _branch_start(MONDAY, 9),
         _branch_start(MONDAY, 12),
+        _branch_start(MONDAY, 15),
     }
 
 

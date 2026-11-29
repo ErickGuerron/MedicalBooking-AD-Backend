@@ -21,6 +21,7 @@ from medicalbooking.modules.scheduling.application.ports import (
 )
 from medicalbooking.modules.scheduling.domain.clinic_hours import (
     BRANCH_TZ,
+    MANANA,
     SLOT_MINUTES,
     WorkBlock,
     franja_of_start,
@@ -260,6 +261,9 @@ class WorkHoursService:
                     ends = begins + timedelta(minutes=SLOT_MINUTES)
                     franja = franja_of_start(start)
                     assert franja is not None  # slot_starts only yields slots inside a window
+                    if franja == MANANA:
+                        # Samples belong to the laboratory staff member in charge of the week.
+                        continue
                     proposed.append(ProposedSlot(inicio_utc=begins, fin_utc=ends, franja=franja))
         return proposed
 
