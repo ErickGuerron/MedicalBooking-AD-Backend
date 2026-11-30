@@ -820,8 +820,7 @@ def _book_slots(
     afternoon = [
         slot
         for slot in slots
-        if franja_of_start((slot.start + BRANCH_OFFSET).time()) == TARDE
-        and slot.start > not_before
+        if franja_of_start((slot.start + BRANCH_OFFSET).time()) == TARDE and slot.start > not_before
     ]
     if len(afternoon) < len(patients):
         raise ValueError("not enough afternoon slots for the demo patients; increase --days")
