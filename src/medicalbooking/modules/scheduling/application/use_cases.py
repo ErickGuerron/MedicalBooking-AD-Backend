@@ -29,6 +29,7 @@ from medicalbooking.modules.scheduling.application.ports import (
 )
 from medicalbooking.modules.scheduling.domain.clinic_hours import (
     BRANCH_TZ,
+    MANANA,
     SLOT_MINUTES,
     franja_of_start,
 )
@@ -112,8 +113,9 @@ class SchedulingService:
         effective_start = max(start, now)
         if effective_start >= end:
             return []
-        # A service offers only the slots of its own window (morning samples, afternoon visits).
+        # Only sample collection is bound to a window (morning); consultations offer every slot.
         franja = self._store.service_franja(servicio_id) if servicio_id else None
+        franja = franja if franja == MANANA else None
         duration = self._store.service_duration(servicio_id) if servicio_id else None
         return self._store.list_available(
             effective_start,
@@ -413,12 +415,12 @@ class SchedulingService:
         )
 
     def _check_franja(self, servicio_id: str, slot_start: datetime) -> None:
-        """Sample collection is booked in the morning window, consultations in the afternoon.
+        """Sample collection is booked in the morning window; consultations may book any window.
 
         The whole service must fit in that window: its first and its last minute.
         """
         franja = self._store.service_franja(servicio_id)
-        if franja is None:
+        if franja != MANANA:
             return
         start = slot_start if slot_start.tzinfo is not None else slot_start.replace(tzinfo=UTC)
         duration = self._store.service_duration(servicio_id) or SLOT_MINUTES
