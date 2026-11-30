@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import Connection, Engine, text
@@ -47,9 +47,13 @@ def _utc_naive(moment: datetime) -> datetime:
 
 
 class SqlPaymentsStore:
-    def __init__(self, engine: Engine, clock: Callable[[], datetime]) -> None:
+    def __init__(
+        self, engine: Engine, clock: Callable[[], datetime], payment_cutoff_minutes: int = 0
+    ) -> None:
         self._engine = engine
         self._clock = clock
+        # A late payment reactivates its visit only while the booking lead time is still ahead.
+        self._cutoff = timedelta(minutes=payment_cutoff_minutes)
 
     def process(self, event_id: str, event_type: str, change: PaymentChange) -> str:
         now = _utc_naive(self._clock())
@@ -167,8 +171,7 @@ class SqlPaymentsStore:
             factura_estado=row.factura_estado,
         )
 
-    @staticmethod
-    def _apply(conn: Connection, pago: PagoSnapshot, target: str, now: datetime) -> None:
+    def _apply(self, conn: Connection, pago: PagoSnapshot, target: str, now: datetime) -> None:
         conn.execute(
             text(
                 "UPDATE pagos SET estado = :estado, "
@@ -178,5 +181,5 @@ class SqlPaymentsStore:
             {"estado": target, "ahora": now, "id": pago.pago_id},
         )
         if target == CONFIRMADO:
-            mark_invoice_paid(conn, pago.factura_id, now)
+            mark_invoice_paid(conn, pago.factura_id, now, self._cutoff)
         emit_pago_snapshot(conn, pago.pago_id, now)

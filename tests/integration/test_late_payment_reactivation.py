@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from flask import Flask
@@ -74,9 +74,19 @@ def _invoice_of(engine: Engine, cita_id: str, patient: str) -> str:
     return factura
 
 
-def _confirm(engine: Engine, factura: str) -> bool:
+def _confirm(engine: Engine, factura: str, cutoff: timedelta = timedelta(0)) -> bool:
     with engine.begin() as conn:
-        return confirm_appointment_of_invoice(conn, factura, datetime.now(UTC).replace(tzinfo=None))
+        return confirm_appointment_of_invoice(
+            conn, factura, datetime.now(UTC).replace(tzinfo=None), cutoff
+        )
+
+
+def _until_start(engine: Engine, slot: str) -> timedelta:
+    with engine.connect() as conn:
+        start = conn.execute(
+            text("SELECT inicio_utc FROM horarios_disponibles WHERE id = :h"), {"h": slot}
+        ).scalar_one()
+    return start - datetime.now(UTC).replace(tzinfo=None)
 
 
 def _state(engine: Engine, cita_id: str) -> tuple[str, str]:
@@ -125,3 +135,31 @@ def test_a_late_payment_leaves_an_expired_visit_alone_when_another_patient_took_
 
     assert confirmed is False
     assert _state(engine, cita_id) == ("EXPIRADA", "RESERVADO")
+
+
+def test_a_late_payment_inside_the_cutoff_does_not_reactivate_the_visit(
+    app: Flask, engine: Engine
+) -> None:
+    patient = _user(engine, "PACIENTE")
+    slot = _slot(engine)
+    cita_id = _booked_then_expired(app, engine, patient, slot)
+    cutoff = _until_start(engine, slot) + timedelta(minutes=1)
+
+    confirmed = _confirm(engine, _invoice_of(engine, cita_id, patient), cutoff)
+
+    assert confirmed is False
+    assert _state(engine, cita_id) == ("EXPIRADA", "DISPONIBLE")
+
+
+def test_a_late_payment_before_the_cutoff_still_reactivates_the_visit(
+    app: Flask, engine: Engine
+) -> None:
+    patient = _user(engine, "PACIENTE")
+    slot = _slot(engine)
+    cita_id = _booked_then_expired(app, engine, patient, slot)
+    cutoff = _until_start(engine, slot) - timedelta(minutes=5)
+
+    confirmed = _confirm(engine, _invoice_of(engine, cita_id, patient), cutoff)
+
+    assert confirmed is True
+    assert _state(engine, cita_id) == ("CONFIRMADA", "RESERVADO")
