@@ -47,6 +47,17 @@ must be reachable from inside the container.
 
 Health probes: `GET /health/live` does not touch the database; `GET /health/ready` does.
 
+### Dependency status
+
+`GET /health/dependencies` (no authentication) always answers HTTP 200 with
+`{"status": "ok" | "degraded", "checks": {"sql", "supabase", "mongo"}}`. Each check is
+`up`, `down`, or `not_configured` (the Supabase reader URL or a MongoDB URI is unset).
+`status` is `degraded` only when a check is `down`; `not_configured` never degrades it.
+Results are cached for 5 seconds. Driver messages, hosts and credentials are never returned.
+
+Load balancer probes must keep using `GET /health/live`. Do not point them at
+`/health/dependencies`: a dependency outage would then mark healthy instances as down.
+
 ## Tests and quality
 
 ```powershell
