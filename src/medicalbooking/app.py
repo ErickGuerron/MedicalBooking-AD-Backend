@@ -90,8 +90,11 @@ from medicalbooking.modules.treatments.presentation.routes import treatments_bp
 from medicalbooking.shared.domain.errors import AppError
 from medicalbooking.shared.infrastructure.database import create_database_engine
 from medicalbooking.shared.infrastructure.read_only import (
+    DEPENDENCY_CODE,
+    DEPENDENCY_DETAIL,
     READ_ONLY_CODE,
     is_database_unavailable,
+    is_dependency_unavailable,
     read_only_detail,
 )
 from medicalbooking.shared.presentation.api_docs import register_api_docs
@@ -384,6 +387,10 @@ def _register_error_handlers(app: Flask) -> None:
                 read_only_detail(request.method),
                 READ_ONLY_CODE,
             )
+        if is_dependency_unavailable(error):
+            # Log the exception type only: driver messages carry hosts and credentials.
+            app.logger.error("dependency unavailable: %s", type(error).__name__)
+            return _problem(503, "Service unavailable", DEPENDENCY_DETAIL, DEPENDENCY_CODE)
         app.logger.exception("unhandled error", extra={"correlation_id": g.get("correlation_id")})
         return _problem(500, "Internal Server Error", "Unexpected error. Use correlation_id.")
 
