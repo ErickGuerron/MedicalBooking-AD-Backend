@@ -68,6 +68,19 @@ CODE_MAX_LENGTH = 20  # catalogo_cie11.codigo varchar(20)
 TITLE_MAX_LENGTH = 300  # catalogo_cie11.titulo nvarchar(300)
 SEEDED_CODES = ("BA00", "5A10", "5A11", "CA23")  # always requested in curated mode
 CODE_PATTERN = re.compile(r"[0-9A-Z]{1,4}(\.[0-9A-Z]{1,4})*")
+ALLOWED_ROOT = Path(__file__).resolve().parents[3]  # the repository root
+
+
+def _repo_path(raw: Path | str) -> Path:
+    """Resolve a file the importer reads or writes; refuse any path outside the repository.
+
+    resolve() follows symlinks and '..', so an escape cannot pass the check. The message names
+    no path.
+    """
+    resolved = Path(raw).resolve()
+    if not resolved.is_relative_to(ALLOWED_ROOT):
+        raise ValueError("path must be inside the repository")
+    return resolved
 
 
 class CodesFileError(Exception):
@@ -191,10 +204,11 @@ def walk(
 def parse_codes_file(path: Path) -> list[str]:
     """Requested codes: one per line, blanks and # comments ignored, uppercased, de-duplicated.
 
-    The seeded codes are always included. Raises CodesFileError with the first invalid line.
+    The seeded codes are always included. Raises CodesFileError with the first invalid line, and
+    ValueError when the path is outside the repository (before anything is read).
     """
     requested: dict[str, None] = {}
-    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    lines = _repo_path(path).read_text(encoding="utf-8-sig").splitlines()
     for number, raw in enumerate(lines, start=1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -215,7 +229,7 @@ def parse_code_groups(path: Path) -> dict[str, str]:
     """
     groups: dict[str, str] = {}
     group = ""
-    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+    for raw in _repo_path(path).read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
         if line.startswith("#"):
             group = line.lstrip("#").strip()
@@ -373,15 +387,22 @@ def run_codes(
         print("import aborted before any write: an entity does not fit the catalog")
         return 1
     print(f"codes_requested={len(codes)} resolved={len(resolved)} missing={len(missing)}")
-    if missing_out is not None:
+    # Both output paths are checked before either file is written.
+    try:
+        missing_target = _repo_path(missing_out) if missing_out is not None else None
+        review_target = _repo_path(review_out) if review_out is not None else None
+    except ValueError as error:
+        print(f"output not written: {error}")
+        return 1
+    if missing_target is not None:
         try:
-            missing_out.write_text("".join(f"{code}\n" for code in missing), encoding="utf-8")
+            missing_target.write_text("".join(f"{code}\n" for code in missing), encoding="utf-8")
         except OSError as error:
             print(f"missing list not written: {type(error).__name__}")
             return 1
-    if review_out is not None:
+    if review_target is not None:
         try:
-            review_out.write_text(_review_lines(resolved, groups or {}), encoding="utf-8")
+            review_target.write_text(_review_lines(resolved, groups or {}), encoding="utf-8")
         except OSError as error:
             print(f"review file not written: {type(error).__name__}")
             return 1
@@ -450,6 +471,17 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         except (OSError, UnicodeDecodeError) as error:
             print(f"codes file cannot be read: {type(error).__name__}")
+            return 1
+        except ValueError as error:  # outside the repository; the message names no path
+            print(f"codes file rejected: {error}")
+            return 1
+        # Output paths are refused here too, so an outside path never costs a walk.
+        try:
+            for output in (args.missing_out, args.review_out):
+                if output is not None:
+                    _repo_path(output)
+        except ValueError as error:
+            print(f"output not written: {error}")
             return 1
 
     try:

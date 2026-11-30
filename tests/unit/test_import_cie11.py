@@ -7,6 +7,10 @@ an object {"@language", "@value"} (a plain string is also accepted), and it has 
 
 from __future__ import annotations
 
+import os
+import tempfile
+import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -118,6 +122,12 @@ class FakeEngine:
 
 def _no_sleep(_seconds: float) -> None:
     return None
+
+
+@pytest.fixture(autouse=True)
+def _repository_root_is_the_test_tmp_path(tmp_path, monkeypatch) -> None:
+    """The importer reads and writes only inside the repository; in these tests that is tmp_path."""
+    monkeypatch.setattr(import_cie11, "ALLOWED_ROOT", tmp_path.resolve(), raising=False)
 
 
 def test_walk_collects_only_entities_with_a_code_and_strips_markup() -> None:
@@ -774,3 +784,140 @@ def test_review_out_without_codes_file_is_rejected(monkeypatch) -> None:
 
     assert info.value.code == 2
     assert _CodesIcd11.constructed == []
+
+
+# --- file paths limited to the repository ------------------------------------------------------
+# The autouse fixture makes tmp_path the repository root; outside_file is in the system temp folder.
+
+REJECTED = "path must be inside the repository"
+
+
+@pytest.fixture
+def outside_file():
+    """An existing file in the system temp folder, outside the test's repository root."""
+    path = Path(tempfile.gettempdir()) / f"cie11-outside-{uuid.uuid4().hex}.txt"
+    path.write_text("BA01\n", encoding="utf-8")
+    try:
+        yield path
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def test_a_codes_file_outside_the_repository_is_rejected_before_it_is_read(outside_file) -> None:
+    with pytest.raises(ValueError) as info:
+        import_cie11.parse_codes_file(outside_file)
+
+    assert str(info.value) == REJECTED
+    assert outside_file.name not in str(info.value)
+
+
+def test_code_groups_outside_the_repository_are_rejected(outside_file) -> None:
+    with pytest.raises(ValueError) as info:
+        import_cie11.parse_code_groups(outside_file)
+
+    assert str(info.value) == REJECTED
+
+
+def test_missing_out_outside_the_repository_is_refused_before_any_write(
+    outside_file, capsys
+) -> None:
+    target = outside_file.with_name("missing-" + outside_file.name)
+    engine = FakeEngine()
+    icd = FakeIcd(infos=_both())
+
+    code = _codes_run(engine, icd, ["BA00"], missing_out=target)
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "output not written: " + REJECTED in out
+    assert outside_file.name not in out
+    assert not target.exists()
+    assert engine.begins == 0
+
+
+def test_review_out_outside_the_repository_is_refused_before_any_write(
+    outside_file, capsys
+) -> None:
+    target = outside_file.with_name("review-" + outside_file.name)
+    engine = FakeEngine()
+    icd = FakeIcd(infos=_both())
+
+    code = _codes_run(engine, icd, ["BA00"], review_out=target, groups={"BA00": "grupo"})
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "output not written: " + REJECTED in out
+    assert not target.exists()
+    assert engine.begins == 0
+
+
+def test_a_dotdot_path_that_escapes_the_repository_is_rejected(tmp_path, outside_file) -> None:
+    escaping = tmp_path / os.path.relpath(outside_file, tmp_path)
+    assert escaping.resolve() == outside_file.resolve()
+
+    with pytest.raises(ValueError) as info:
+        import_cie11.parse_codes_file(escaping)
+
+    assert str(info.value) == REJECTED
+
+
+def test_a_symlink_inside_the_repository_that_points_outside_is_rejected(
+    tmp_path, outside_file
+) -> None:
+    link = tmp_path / "codes-link.txt"
+    try:
+        link.symlink_to(outside_file)
+    except (OSError, NotImplementedError):
+        pytest.skip("this host cannot create symlinks")
+
+    with pytest.raises(ValueError) as info:
+        import_cie11.parse_codes_file(link)
+
+    assert str(info.value) == REJECTED
+
+
+def test_a_path_inside_the_repository_is_accepted_and_resolved(tmp_path) -> None:
+    (tmp_path / "list.txt").write_text("BA01\n", encoding="utf-8")
+
+    assert import_cie11._repo_path(tmp_path / "list.txt") == (tmp_path / "list.txt").resolve()
+    assert "BA01" in import_cie11.parse_codes_file(tmp_path / "list.txt")
+
+
+def test_the_repository_root_is_three_levels_above_the_importer() -> None:
+    root = Path(import_cie11.__file__).resolve().parents[3]
+
+    assert (root / "pyproject.toml").is_file()
+    assert (root / "src" / "medicalbooking").is_dir()
+
+
+def test_main_refuses_an_outside_codes_file_before_any_network_call(
+    monkeypatch, outside_file, capsys
+) -> None:
+    _settings_ok(monkeypatch)
+
+    code = import_cie11.main(["--codes-file", str(outside_file), "--dry-run"])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert REJECTED in out
+    assert outside_file.name not in out
+    assert _CodesIcd11.constructed == []
+
+
+def test_main_refuses_an_outside_missing_out_before_any_network_call(
+    monkeypatch, tmp_path, outside_file, capsys
+) -> None:
+    _settings_ok(monkeypatch)
+    codes = tmp_path / "codes.txt"
+    codes.write_text("BA01\n", encoding="utf-8")
+    target = outside_file.with_name("missing-" + outside_file.name)
+
+    code = import_cie11.main(
+        ["--codes-file", str(codes), "--dry-run", "--missing-out", str(target)]
+    )
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "output not written: " + REJECTED in out
+    assert _CodesIcd11.constructed == []
+    assert not target.exists()
