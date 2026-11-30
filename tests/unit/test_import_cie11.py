@@ -657,3 +657,120 @@ def test_codes_options_without_codes_file_are_rejected(monkeypatch) -> None:
 
     assert info.value.code == 2
     assert _CodesIcd11.constructed == []
+
+
+# --- review output (--review-out) -------------------------------------------------------------
+
+
+def test_parse_code_groups_maps_each_code_to_the_nearest_comment_above_it(tmp_path) -> None:
+    path = tmp_path / "codes.txt"
+    path.write_text(
+        "BA00\n# Anemia: hemoglobina\nD50\n\nD51\n# Diabetes: glucosa\nBA01\n", encoding="utf-8"
+    )
+
+    groups = import_cie11.parse_code_groups(path)
+
+    assert groups["BA00"] == ""
+    assert groups["D50"] == "Anemia: hemoglobina"
+    assert groups["D51"] == "Anemia: hemoglobina"
+    assert groups["BA01"] == "Diabetes: glucosa"
+
+
+def test_parse_code_groups_gives_seeded_codes_missing_from_the_file_an_empty_group(
+    tmp_path,
+) -> None:
+    path = tmp_path / "codes.txt"
+    path.write_text("# Anemia: x\nD50\n", encoding="utf-8")
+
+    groups = import_cie11.parse_code_groups(path)
+
+    assert set(groups) == {"BA00", "5A10", "5A11", "CA23", "D50"}
+    assert groups["5A10"] == ""
+
+
+def test_review_out_writes_one_line_per_resolved_code_with_its_group(tmp_path, capsys) -> None:
+    engine = FakeEngine()
+    icd = FakeIcd(infos=_both())
+    review = tmp_path / "revision.txt"
+
+    code = _codes_run(
+        engine,
+        icd,
+        ["BA00", "BA01", "ZZ99"],
+        allow_missing=True,
+        review_out=review,
+        groups={"BA00": "Hipertensión: presión", "BA01": ""},
+    )
+
+    assert code == 0
+    assert review.read_text(encoding="utf-8").splitlines() == [
+        "BA00\tHipertensión esencial\tHipertensión: presión",
+        "BA01\tOtra forma\t",
+    ]
+
+
+def test_review_out_works_on_a_dry_run_and_never_prints_titles(tmp_path, capsys) -> None:
+    engine = FakeEngine()
+    icd = FakeIcd(infos=_both())
+    review = tmp_path / "revision.txt"
+
+    code = _codes_run(engine, icd, ["BA00"], dry_run=True, review_out=review, groups={})
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert engine.begins == 0
+    assert review.read_text(encoding="utf-8").splitlines() == ["BA00\tHipertensión esencial\t"]
+    assert "Hipertensión" not in out
+
+
+def test_review_out_sanitizes_tabs_and_newlines_in_the_title(tmp_path) -> None:
+    engine = FakeEngine()
+    nodes = _codes_nodes()
+    nodes[STEM_BA00] = {"code": "BA00", "title": _es("Uno\tdos\ntres"), "child": []}
+    icd = FakeIcd(infos=_both(), nodes=nodes)
+    review = tmp_path / "revision.txt"
+
+    _codes_run(engine, icd, ["BA00"], dry_run=True, review_out=review, groups={"BA00": "G"})
+
+    assert review.read_text(encoding="utf-8").splitlines() == ["BA00\tUno dos tres\tG"]
+
+
+def test_review_out_is_written_even_when_a_missing_code_fails_the_run(tmp_path, capsys) -> None:
+    engine = FakeEngine()
+    icd = FakeIcd(infos=_both())
+    review = tmp_path / "revision.txt"
+
+    code = _codes_run(engine, icd, ["BA00", "ZZ99"], review_out=review, groups={})
+
+    assert code == 1
+    assert review.read_text(encoding="utf-8").splitlines() == ["BA00\tHipertensión esencial\t"]
+    assert engine.begins == 0
+
+
+def test_main_dry_run_with_review_out_groups_the_resolved_codes(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    _settings_ok(monkeypatch)
+    _CodesIcd11.fake = FakeIcd(infos={"BA00": _info("BA00", STEM_BA00)})
+    path = tmp_path / "codes.txt"
+    path.write_text("# Hipertensión: presión\nBA00\n", encoding="utf-8")
+    review = tmp_path / "revision.txt"
+
+    code = import_cie11.main(
+        ["--codes-file", str(path), "--dry-run", "--allow-missing", "--review-out", str(review)]
+    )
+
+    assert code == 0
+    assert review.read_text(encoding="utf-8").splitlines() == [
+        "BA00\tHipertensión esencial\tHipertensión: presión"
+    ]
+
+
+def test_review_out_without_codes_file_is_rejected(monkeypatch) -> None:
+    _settings_ok(monkeypatch)
+
+    with pytest.raises(SystemExit) as info:
+        import_cie11.main(["--review-out", "x.txt"])
+
+    assert info.value.code == 2
+    assert _CodesIcd11.constructed == []

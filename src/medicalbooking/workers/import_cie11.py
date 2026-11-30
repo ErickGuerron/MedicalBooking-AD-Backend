@@ -16,6 +16,9 @@ Step 1 collects the codes (no writes). Step 2 writes them in one transaction: co
 are inserted as active; a title that already exists is never overwritten, because a catalog
 maintainer may have changed it.
 
+Curated mode, --review-out PATH (with --codes-file): one TSV line per resolved code,
+"code<TAB>title<TAB>group", where group is the nearest "# ..." comment above the code in the file.
+
 Curated mode: each code is looked up with WHO codeinfo (404 means missing); its stemId entity is
 fetched, and the code is accepted only when that entity's "code" equals the requested code exactly.
 A code that fails either check is missing. The run fails when any code is missing unless
@@ -205,6 +208,35 @@ def parse_codes_file(path: Path) -> list[str]:
     return list(requested)
 
 
+def parse_code_groups(path: Path) -> dict[str, str]:
+    """Map each requested code to the nearest "# ..." comment above it ("" when there is none).
+
+    Blank lines do not reset the group. Seeded codes absent from the file map to "".
+    """
+    groups: dict[str, str] = {}
+    group = ""
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            group = line.lstrip("#").strip()
+        elif line:
+            groups.setdefault(line.upper(), group)
+    for code in SEEDED_CODES:
+        groups.setdefault(code, "")
+    return groups
+
+
+def _review_lines(resolved: list[Cie11Code], groups: dict[str, str]) -> str:
+    """One TSV line per resolved code: code, title, group. Tabs and newlines become spaces."""
+
+    def cell(value: str) -> str:
+        return re.sub(r"[\t\r\n]+", " ", value).strip()
+
+    return "".join(
+        f"{cell(c.code)}\t{cell(c.title)}\t{cell(groups.get(c.code, ''))}\n" for c in resolved
+    )
+
+
 def resolve_codes(
     codes: list[str],
     info: Callable[[str], dict[str, Any]],
@@ -329,6 +361,8 @@ def run_codes(
     allow_missing: bool,
     missing_out: Path | None,
     sleep: Callable[[float], None] = time.sleep,
+    review_out: Path | None = None,
+    groups: dict[str, str] | None = None,
 ) -> int:
     try:
         resolved, missing = resolve_codes(codes, info, fetch, sleep=sleep)
@@ -344,6 +378,12 @@ def run_codes(
             missing_out.write_text("".join(f"{code}\n" for code in missing), encoding="utf-8")
         except OSError as error:
             print(f"missing list not written: {type(error).__name__}")
+            return 1
+    if review_out is not None:
+        try:
+            review_out.write_text(_review_lines(resolved, groups or {}), encoding="utf-8")
+        except OSError as error:
+            print(f"review file not written: {type(error).__name__}")
             return 1
     if missing and not allow_missing:
         print("import aborted before any write: missing codes (see --missing-out)")
@@ -387,15 +427,24 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="with --codes-file: write the missing codes to this file, one per line",
     )
+    parser.add_argument(
+        "--review-out",
+        type=Path,
+        help="with --codes-file: write code, title and group of each resolved code (TSV)",
+    )
     args = parser.parse_args(argv)
-    if args.codes_file is None and (args.allow_missing or args.missing_out is not None):
-        parser.error("--allow-missing and --missing-out require --codes-file")
+    if args.codes_file is None and (
+        args.allow_missing or args.missing_out is not None or args.review_out is not None
+    ):
+        parser.error("--allow-missing, --missing-out and --review-out require --codes-file")
 
     codes: list[str] | None = None
+    groups: dict[str, str] = {}
     if args.codes_file is not None:
         # Checked before settings and any network call; the file is not echoed.
         try:
             codes = parse_codes_file(args.codes_file)
+            groups = parse_code_groups(args.codes_file)
         except CodesFileError as error:
             print(f"codes file rejected: {error} is not a valid ICD-11 code")
             return 1
@@ -424,6 +473,8 @@ def main(argv: list[str] | None = None) -> int:
             dry_run=args.dry_run,
             allow_missing=args.allow_missing,
             missing_out=args.missing_out,
+            review_out=args.review_out,
+            groups=groups,
         )
     return run(
         fetch=icd.linearization_entity,
