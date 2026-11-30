@@ -323,16 +323,11 @@ class Icd11:
                 return code, _strip_markup(entity.get("title", "")), entity_id
         raise ExternalSourceError("ICD-11", "no_code")
 
-    def search_ids(self, term: str) -> list[str]:
-        """Every entity identifier the search returns for term, in search order (not verified)."""
-        data = _request_json(
-            "ICD-11", ICD_RELEASE + "search?q=" + urllib.parse.quote(term), self._headers()
+    def code_info(self, code: str) -> dict[str, Any]:
+        """WHO codeinfo for an exact code: {"code", "stemId", ...}. A missing code answers 404."""
+        return _request_json(
+            "ICD-11", ICD_RELEASE + "codeinfo/" + urllib.parse.quote(code), self._headers()
         )
-        return [
-            (entity.get("id") or "").replace("http://", "https://", 1)
-            for entity in data.get("destinationEntities", [])
-            if entity.get("id")
-        ]
 
     def linearization_entity(self, url: str) -> dict[str, Any]:
         """Raw entity JSON of the MMS linearization (child links, theCode). Always https."""

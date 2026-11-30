@@ -16,10 +16,11 @@ Step 1 collects the codes (no writes). Step 2 writes them in one transaction: co
 are inserted as active; a title that already exists is never overwritten, because a catalog
 maintainer may have changed it.
 
-Curated mode: each code is searched, every candidate entity is fetched, and only an entity whose
-theCode equals the requested code exactly is accepted. A code with no exact match is missing. The
-run fails when any code is missing unless --allow-missing is given; --missing-out writes the missing
-codes one per line (also on a dry run, which is the review step).
+Curated mode: each code is looked up with WHO codeinfo (404 means missing); its stemId entity is
+fetched, and the code is accepted only when that entity's "code" equals the requested code exactly.
+A code that fails either check is missing. The run fails when any code is missing unless
+--allow-missing is given; --missing-out writes the missing codes one per line (also on a dry run,
+which is the review step).
 
 Bounds: the walk fails (never truncates) when it passes MAX_DEPTH or MAX_ENTITIES. Requests are
 spaced by REQUEST_DELAY_SECONDS; 429 and 5xx responses are retried with backoff, then the run fails.
@@ -136,11 +137,20 @@ def _fetch_with_retry(
     return _with_retry(partial(fetch, url), delay, sleep)
 
 
+def _title_text(value: Any) -> str:
+    """Title text: the "@value" of a language object, or a plain string; markup stripped."""
+    if isinstance(value, dict):
+        value = value.get("@value")
+    if isinstance(value, str):
+        return _strip_markup(value)
+    return ""
+
+
 def _coded_entity(entity: dict[str, Any]) -> Cie11Code | None:
-    code = entity.get("theCode")
-    if not code:
+    code = entity.get("code")
+    if not isinstance(code, str) or not code:
         return None
-    title = _strip_markup(entity.get("title") or "")
+    title = _title_text(entity.get("title"))
     if len(code) > CODE_MAX_LENGTH or not title or len(title) > TITLE_MAX_LENGTH:
         raise CatalogError("entity does not fit catalogo_cie11")
     return Cie11Code(code=code, title=title)
@@ -197,27 +207,38 @@ def parse_codes_file(path: Path) -> list[str]:
 
 def resolve_codes(
     codes: list[str],
-    search: Callable[[str], list[str]],
+    info: Callable[[str], dict[str, Any]],
     fetch: Callable[[str], dict[str, Any]],
     *,
     delay: float = REQUEST_DELAY_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[list[Cie11Code], list[str]]:
-    """Return (resolved, missing). A code resolves only to an entity whose theCode equals it."""
+    """Return (resolved, missing).
+
+    A code is missing when WHO answers 404 for it, when codeinfo names another code, when it gives
+    no stemId, or when the stemId entity's "code" is not exactly the requested code. Any other
+    client error is raised: the run fails instead of calling the code missing.
+    """
     resolved: list[Cie11Code] = []
     missing: list[str] = []
     for code in codes:
-        candidates = _with_retry(partial(search, code), delay, sleep)
-        match: Cie11Code | None = None
-        for entity_id in candidates:
-            entity = _with_retry(partial(fetch, _https(entity_id)), delay, sleep)
-            if entity.get("theCode") == code:
-                match = _coded_entity(entity)
-                break
-        if match is None:
+        try:
+            answer = _with_retry(partial(info, code), delay, sleep)
+        except ExternalSourceError as error:
+            if error.kind != "http_404":
+                raise
+            missing.append(code)
+            continue
+        stem = answer.get("stemId")
+        if answer.get("code") != code or not isinstance(stem, str) or not stem:
+            missing.append(code)
+            continue
+        entity = _with_retry(partial(fetch, _https(stem)), delay, sleep)
+        coded = _coded_entity(entity) if entity.get("code") == code else None
+        if coded is None:
             missing.append(code)
         else:
-            resolved.append(match)
+            resolved.append(coded)
     return resolved, missing
 
 
@@ -301,7 +322,7 @@ def run(
 def run_codes(
     *,
     codes: list[str],
-    search: Callable[[str], list[str]],
+    info: Callable[[str], dict[str, Any]],
     fetch: Callable[[str], dict[str, Any]],
     write: Callable[[list[Cie11Code]], dict[str, int]],
     dry_run: bool,
@@ -310,7 +331,7 @@ def run_codes(
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     try:
-        resolved, missing = resolve_codes(codes, search, fetch, sleep=sleep)
+        resolved, missing = resolve_codes(codes, info, fetch, sleep=sleep)
     except ExternalSourceError as error:
         print(f"import aborted before any write: {error.source} {error.kind}")
         return 1
@@ -397,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
     if codes is not None:
         return run_codes(
             codes=codes,
-            search=icd.search_ids,
+            info=icd.code_info,
             fetch=icd.linearization_entity,
             write=lambda resolved: _real_write(settings, resolved),
             dry_run=args.dry_run,
