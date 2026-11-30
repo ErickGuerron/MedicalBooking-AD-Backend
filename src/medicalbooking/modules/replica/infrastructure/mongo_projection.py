@@ -154,6 +154,18 @@ class _MongoTransaction:
     def upsert_results(self, detalle_id: str, resultados: list[dict[str, Any]]) -> None:
         self._set("resultados_laboratorio", detalle_id, {"resultados": resultados})
 
+    def update_result_reading(self, resultado_id: str, interpretacion: str) -> None:
+        """Set the laboratory's final reading on one result embedded in its detail document.
+
+        Results live in the ``resultados`` array, so the update targets the matching element.
+        The stored id is written as-is by ``upsert_results``, so the lookup uses it unchanged.
+        The document version is not bumped: it orders the detail's own writes, not readings.
+        """
+        self._db["resultados_laboratorio"].update_one(
+            {"resultados.id": resultado_id, "_v": {"$lte": self._version}},
+            {"$set": {"resultados.$.interpretacion": interpretacion}},
+        )
+
     def upsert_proposal(self, propuesta: dict[str, Any], hallazgos: list[dict[str, Any]]) -> None:
         fields = {name: value for name, value in propuesta.items() if name != "id"}
         fields["hallazgos"] = hallazgos
