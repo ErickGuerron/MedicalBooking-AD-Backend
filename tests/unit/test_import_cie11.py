@@ -280,3 +280,287 @@ def test_an_existing_title_is_never_overwritten(capsys) -> None:
     merge_sql = [sql for sql, _ in engine.statements if sql.startswith("MERGE")]
     assert merge_sql, "the write must go through a MERGE"
     assert all("WHEN NOT MATCHED" in sql and "UPDATE" not in sql for sql in merge_sql)
+
+
+# --- curated codes mode (--codes-file) -------------------------------------------------------
+
+BA00_URL = ROOT + "ba00"
+BA01_URL = ROOT + "ba01"
+WRONG_URL = ROOT + "wrong"
+LOWER_URL = ROOT + "lower"
+
+
+def _codes_nodes() -> dict[str, dict[str, Any]]:
+    return {
+        BA00_URL: {"theCode": "BA00", "title": "Hipertensión <em>esencial</em>"},
+        BA01_URL: {"theCode": "BA01", "title": "Otra forma"},
+        WRONG_URL: {"theCode": "BA0", "title": "Código distinto"},
+        LOWER_URL: {"theCode": "ba00", "title": "Minúsculas"},
+    }
+
+
+class FakeIcd:
+    """Search hits by term (recorded) and entity JSON by URL; scripted search errors first."""
+
+    def __init__(self, hits, nodes=None, search_failures=None) -> None:
+        self.hits: dict[str, list[str]] = hits
+        self.searched: list[str] = []
+        self.search_failures: dict[str, list[Exception]] = search_failures or {}
+        self.entities = FakeTree(nodes if nodes is not None else _codes_nodes())
+
+    def search(self, term: str) -> list[str]:
+        self.searched.append(term)
+        if self.search_failures.get(term):
+            raise self.search_failures[term].pop(0)
+        return list(self.hits.get(term, []))
+
+    def fetch(self, url: str) -> dict[str, Any]:
+        return self.entities(url)
+
+
+def _http(url: str) -> str:
+    return url.replace("https://", "http://", 1)
+
+
+def _codes_run(engine: FakeEngine, icd: FakeIcd, codes, **overrides) -> int:
+    options = {
+        "dry_run": False,
+        "allow_missing": False,
+        "missing_out": None,
+        "sleep": _no_sleep,
+    }
+    options.update(overrides)
+    return import_cie11.run_codes(
+        codes=codes,
+        search=icd.search,
+        fetch=icd.fetch,
+        write=lambda resolved: write_catalog(engine, resolved),
+        **options,
+    )
+
+
+def test_a_code_resolves_only_when_the_entity_the_code_is_exactly_the_requested_one() -> None:
+    icd = FakeIcd(hits={"BA00": [_http(WRONG_URL), _http(LOWER_URL)]})
+
+    resolved, missing = import_cie11.resolve_codes(["BA00"], icd.search, icd.fetch, sleep=_no_sleep)
+    assert resolved == []
+    assert missing == ["BA00"]
+
+    icd = FakeIcd(hits={"BA00": [_http(WRONG_URL), _http(BA00_URL)]})
+    resolved, missing = import_cie11.resolve_codes(["BA00"], icd.search, icd.fetch, sleep=_no_sleep)
+    assert resolved == [Cie11Code("BA00", "Hipertensión esencial")]
+    assert missing == []
+    assert icd.searched == ["BA00"]
+    assert all(url.startswith("https://") for url in icd.entities.requested)
+
+
+def test_codes_file_ignores_comments_and_blanks_merges_duplicates_and_keeps_seeded(
+    tmp_path,
+) -> None:
+    path = tmp_path / "codes.txt"
+    path.write_text("# lista\n\n  ba01 \n5A10\nBA01\n# otra\nAB12.3\n", encoding="utf-8")
+
+    codes = import_cie11.parse_codes_file(path)
+
+    assert len(codes) == len(set(codes))
+    assert set(codes) == {"BA00", "5A10", "5A11", "CA23", "BA01", "AB12.3"}
+
+
+def test_codes_file_with_only_comments_still_requests_the_seeded_codes(tmp_path) -> None:
+    path = tmp_path / "codes.txt"
+    path.write_text("# nada todavía\n", encoding="utf-8")
+
+    assert set(import_cie11.parse_codes_file(path)) == {"BA00", "5A10", "5A11", "CA23"}
+
+
+def test_an_invalid_code_fails_naming_only_the_line_number(tmp_path) -> None:
+    path = tmp_path / "codes.txt"
+    path.write_text("BA01\n\n# c\nba-01 secreto\n", encoding="utf-8")
+
+    with pytest.raises(import_cie11.CodesFileError) as info:
+        import_cie11.parse_codes_file(path)
+
+    assert info.value.line == 4
+    assert "secreto" not in str(info.value)
+
+
+def test_a_code_longer_than_twenty_characters_is_rejected(tmp_path) -> None:
+    path = tmp_path / "codes.txt"
+    path.write_text("BA01\nABCD.ABCD.ABCD.ABCD.ABCD\n", encoding="utf-8")
+
+    with pytest.raises(import_cie11.CodesFileError) as info:
+        import_cie11.parse_codes_file(path)
+
+    assert info.value.line == 2
+
+
+def test_a_missing_code_fails_the_run_by_default_and_lists_it_in_missing_out(
+    tmp_path, capsys
+) -> None:
+    engine = FakeEngine()
+    out_path = tmp_path / "missing.txt"
+    icd = FakeIcd(hits={"BA00": [_http(BA00_URL)]})
+
+    code = _codes_run(engine, icd, ["BA00", "ZZ99"], missing_out=out_path)
+
+    assert code == 1
+    assert "codes_requested=2 resolved=1 missing=1" in capsys.readouterr().out
+    assert out_path.read_text(encoding="utf-8").splitlines() == ["ZZ99"]
+    assert engine.begins == 0
+
+
+def test_allow_missing_lets_the_run_pass_and_writes_only_the_resolved_codes(
+    tmp_path, capsys
+) -> None:
+    engine = FakeEngine()
+    icd = FakeIcd(hits={"BA00": [_http(BA00_URL)]})
+
+    code = _codes_run(engine, icd, ["BA00", "ZZ99"], allow_missing=True)
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "codes_requested=2 resolved=1 missing=1" in out
+    assert "inserted=1 updated_skipped=0" in out
+    merged = {v for sql, p in engine.statements if sql.startswith("MERGE") for v in p.values()}
+    assert "BA00" in merged
+    assert "ZZ99" not in merged
+
+
+def test_a_dry_run_resolves_and_counts_but_writes_nothing(capsys) -> None:
+    engine = FakeEngine()
+    icd = FakeIcd(hits={"BA00": [_http(BA00_URL)], "BA01": [_http(BA01_URL)]})
+
+    code = _codes_run(engine, icd, ["BA00", "BA01"], dry_run=True)
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "codes_requested=2 resolved=2 missing=0" in out
+    assert "dry run: nothing written" in out
+    assert engine.begins == 0
+
+
+def test_a_real_run_writes_the_resolved_codes_in_one_transaction(capsys) -> None:
+    engine = FakeEngine()
+    icd = FakeIcd(hits={"BA00": [_http(BA00_URL)], "BA01": [_http(BA01_URL)]})
+
+    code = _codes_run(engine, icd, ["BA00", "BA01"])
+
+    assert code == 0
+    assert "inserted=2 updated_skipped=0" in capsys.readouterr().out
+    assert engine.begins == 1
+    assert engine.commits == 1
+    assert engine.rollbacks == 0
+
+
+def test_a_failure_during_the_codes_write_rolls_back_everything(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(import_cie11, "BATCH_SIZE", 1)
+    engine = FakeEngine(fail_on_code="BA01")
+    icd = FakeIcd(hits={"BA00": [_http(BA00_URL)], "BA01": [_http(BA01_URL)]})
+
+    code = _codes_run(engine, icd, ["BA00", "BA01"])
+
+    assert code == 1
+    assert "inserted=" not in capsys.readouterr().out
+    assert engine.rollbacks == 1
+    assert engine.commits == 0
+
+
+def test_an_existing_title_is_never_overwritten_in_codes_mode(capsys) -> None:
+    engine = FakeEngine(existing=[("BA00", "Título fijado por el equipo")])
+    icd = FakeIcd(hits={"BA00": [_http(BA00_URL)], "BA01": [_http(BA01_URL)]})
+
+    code = _codes_run(engine, icd, ["BA00", "BA01"])
+
+    assert code == 0
+    assert "inserted=1 updated_skipped=1" in capsys.readouterr().out
+    merge_sql = [sql for sql, _ in engine.statements if sql.startswith("MERGE")]
+    assert merge_sql
+    assert all("UPDATE" not in sql for sql in merge_sql)
+
+
+def test_a_search_error_is_retried_then_fails_before_any_write(capsys) -> None:
+    engine = FakeEngine()
+    failures = {"BA00": [ExternalSourceError("ICD-11", "http_503") for _ in range(10)]}
+    icd = FakeIcd(hits={"BA00": [_http(BA00_URL)]}, search_failures=failures)
+
+    code = _codes_run(engine, icd, ["BA00"])
+
+    assert code == 1
+    assert icd.searched.count("BA00") == import_cie11.MAX_ATTEMPTS
+    assert engine.begins == 0
+
+
+class _CodesIcd11:
+    """Stands in for the Icd11 client in main(): it serves FakeIcd and records construction."""
+
+    constructed: list[object] = []
+    fake: FakeIcd | None = None
+
+    def __init__(self, *args) -> None:
+        _CodesIcd11.constructed.append(args)
+
+    def search_ids(self, term: str) -> list[str]:
+        assert _CodesIcd11.fake is not None
+        return _CodesIcd11.fake.search(term)
+
+    def linearization_entity(self, url: str) -> dict[str, Any]:
+        assert _CodesIcd11.fake is not None
+        return _CodesIcd11.fake.fetch(url)
+
+
+def _settings_ok(monkeypatch) -> None:
+    class FakeSettings:
+        icd11_client_id = "id-value"
+        icd11_client_secret = SecretStr("s3cr3t-value")
+
+    _CodesIcd11.constructed = []
+    monkeypatch.setattr(import_cie11, "Settings", FakeSettings)
+    monkeypatch.setattr(import_cie11, "Icd11", _CodesIcd11)
+
+
+def test_main_rejects_a_bad_codes_file_before_any_network_call(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    _settings_ok(monkeypatch)
+    path = tmp_path / "codes.txt"
+    path.write_text("BA01\nno valido!\n", encoding="utf-8")
+
+    code = import_cie11.main(["--codes-file", str(path), "--dry-run"])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "line 2" in out
+    assert _CodesIcd11.constructed == []
+
+
+def test_main_dry_run_with_codes_file_writes_the_missing_list(
+    monkeypatch, tmp_path, capsys
+) -> None:
+    _settings_ok(monkeypatch)
+    _CodesIcd11.fake = FakeIcd(hits={"BA00": [_http(BA00_URL)]})
+    path = tmp_path / "codes.txt"
+    path.write_text("BA01\n", encoding="utf-8")
+    out_path = tmp_path / "missing.txt"
+
+    code = import_cie11.main(
+        ["--codes-file", str(path), "--dry-run", "--allow-missing", "--missing-out", str(out_path)]
+    )
+
+    assert code == 0
+    assert "codes_requested=5 resolved=1 missing=4" in capsys.readouterr().out
+    assert set(out_path.read_text(encoding="utf-8").splitlines()) == {
+        "5A10",
+        "5A11",
+        "CA23",
+        "BA01",
+    }
+
+
+def test_codes_options_without_codes_file_are_rejected(monkeypatch) -> None:
+    _settings_ok(monkeypatch)
+
+    with pytest.raises(SystemExit) as info:
+        import_cie11.main(["--allow-missing"])
+
+    assert info.value.code == 2
+    assert _CodesIcd11.constructed == []

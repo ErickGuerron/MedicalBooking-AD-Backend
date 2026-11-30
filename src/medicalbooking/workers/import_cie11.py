@@ -1,27 +1,44 @@
-"""Import the full WHO ICD-11 catalog (MMS linearization) into catalogo_cie11, all or nothing.
+"""Import WHO ICD-11 codes into catalogo_cie11, all or nothing.
+
+Full catalog (walks the MMS linearization from its root):
 
     uv run python -m medicalbooking.workers.import_cie11 --dry-run
     uv run python -m medicalbooking.workers.import_cie11
 
-Step 1 walks the linearization from its root and collects every entity with a theCode (no writes).
-Step 2 writes them in one transaction: codes that are missing are inserted as active; a title that
-already exists is never overwritten, because a catalog maintainer may have changed it.
+Curated list (one code per line; only these codes are looked up with the WHO search):
+
+    uv run python -m medicalbooking.workers.import_cie11 --codes-file <path> --dry-run
+    uv run python -m medicalbooking.workers.import_cie11 --codes-file <path>
+    uv run python -m medicalbooking.workers.import_cie11 --codes-file <path> --allow-missing \
+        --missing-out <path>
+
+Step 1 collects the codes (no writes). Step 2 writes them in one transaction: codes that are missing
+are inserted as active; a title that already exists is never overwritten, because a catalog
+maintainer may have changed it.
+
+Curated mode: each code is searched, every candidate entity is fetched, and only an entity whose
+theCode equals the requested code exactly is accepted. A code with no exact match is missing. The
+run fails when any code is missing unless --allow-missing is given; --missing-out writes the missing
+codes one per line (also on a dry run, which is the review step).
 
 Bounds: the walk fails (never truncates) when it passes MAX_DEPTH or MAX_ENTITIES. Requests are
 spaced by REQUEST_DELAY_SECONDS; 429 and 5xx responses are retried with backoff, then the run fails.
 
 Exit 0 on success, 1 on any failure. Only counts and the source and failure kind are printed,
-never a response body, a URL with credentials or a secret.
+never a response body, a URL with credentials, a secret or the value of a bad codes-file line.
 """
 
 from __future__ import annotations
 
 import argparse
 import logging
+import re
 import sys
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import Engine, text
@@ -45,6 +62,16 @@ BACKOFF_SECONDS = 2.0
 BATCH_SIZE = 500  # one MERGE per batch, all batches inside the same transaction
 CODE_MAX_LENGTH = 20  # catalogo_cie11.codigo varchar(20)
 TITLE_MAX_LENGTH = 300  # catalogo_cie11.titulo nvarchar(300)
+SEEDED_CODES = ("BA00", "5A10", "5A11", "CA23")  # always requested in curated mode
+CODE_PATTERN = re.compile(r"[0-9A-Z]{1,4}(\.[0-9A-Z]{1,4})*")
+
+
+class CodesFileError(Exception):
+    """A codes-file line is not a valid ICD-11 code. Only its line number is reported."""
+
+    def __init__(self, line: int) -> None:
+        super().__init__(f"line {line}")
+        self.line = line
 
 
 class WalkBoundError(Exception):
@@ -88,21 +115,25 @@ def _retryable(kind: str) -> bool:
     return kind == "http_429" or kind.startswith("http_5")
 
 
+def _with_retry[T](call: Callable[[], T], delay: float, sleep: Callable[[float], None]) -> T:
+    sleep(delay)  # rate limit: every request is preceded by a short pause
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            return call()
+        except ExternalSourceError as error:
+            if not _retryable(error.kind) or attempt == MAX_ATTEMPTS:
+                raise
+            sleep(BACKOFF_SECONDS * 2 ** (attempt - 1))
+    raise AssertionError("unreachable: the loop returns or raises")  # pragma: no cover
+
+
 def _fetch_with_retry(
     fetch: Callable[[str], dict[str, Any]],
     url: str,
     delay: float,
     sleep: Callable[[float], None],
 ) -> dict[str, Any]:
-    sleep(delay)  # rate limit: every request is preceded by a short pause
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        try:
-            return fetch(url)
-        except ExternalSourceError as error:
-            if not _retryable(error.kind) or attempt == MAX_ATTEMPTS:
-                raise
-            sleep(BACKOFF_SECONDS * 2 ** (attempt - 1))
-    raise AssertionError("unreachable: the loop returns or raises")  # pragma: no cover
+    return _with_retry(partial(fetch, url), delay, sleep)
 
 
 def _coded_entity(entity: dict[str, Any]) -> Cie11Code | None:
@@ -142,6 +173,52 @@ def walk(
         for child in entity.get("child") or []:
             stack.append((_https(child), depth + 1))
     return list(collected.values())
+
+
+def parse_codes_file(path: Path) -> list[str]:
+    """Requested codes: one per line, blanks and # comments ignored, uppercased, de-duplicated.
+
+    The seeded codes are always included. Raises CodesFileError with the first invalid line.
+    """
+    requested: dict[str, None] = {}
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    for number, raw in enumerate(lines, start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        code = line.upper()
+        if len(code) > CODE_MAX_LENGTH or not CODE_PATTERN.fullmatch(code):
+            raise CodesFileError(number)
+        requested[code] = None
+    for code in SEEDED_CODES:
+        requested.setdefault(code, None)
+    return list(requested)
+
+
+def resolve_codes(
+    codes: list[str],
+    search: Callable[[str], list[str]],
+    fetch: Callable[[str], dict[str, Any]],
+    *,
+    delay: float = REQUEST_DELAY_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> tuple[list[Cie11Code], list[str]]:
+    """Return (resolved, missing). A code resolves only to an entity whose theCode equals it."""
+    resolved: list[Cie11Code] = []
+    missing: list[str] = []
+    for code in codes:
+        candidates = _with_retry(partial(search, code), delay, sleep)
+        match: Cie11Code | None = None
+        for entity_id in candidates:
+            entity = _with_retry(partial(fetch, _https(entity_id)), delay, sleep)
+            if entity.get("theCode") == code:
+                match = _coded_entity(entity)
+                break
+        if match is None:
+            missing.append(code)
+        else:
+            resolved.append(match)
+    return resolved, missing
 
 
 def _merge_sql(size: int) -> str:
@@ -221,6 +298,48 @@ def run(
     return 0
 
 
+def run_codes(
+    *,
+    codes: list[str],
+    search: Callable[[str], list[str]],
+    fetch: Callable[[str], dict[str, Any]],
+    write: Callable[[list[Cie11Code]], dict[str, int]],
+    dry_run: bool,
+    allow_missing: bool,
+    missing_out: Path | None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    try:
+        resolved, missing = resolve_codes(codes, search, fetch, sleep=sleep)
+    except ExternalSourceError as error:
+        print(f"import aborted before any write: {error.source} {error.kind}")
+        return 1
+    except CatalogError:
+        print("import aborted before any write: an entity does not fit the catalog")
+        return 1
+    print(f"codes_requested={len(codes)} resolved={len(resolved)} missing={len(missing)}")
+    if missing_out is not None:
+        try:
+            missing_out.write_text("".join(f"{code}\n" for code in missing), encoding="utf-8")
+        except OSError as error:
+            print(f"missing list not written: {type(error).__name__}")
+            return 1
+    if missing and not allow_missing:
+        print("import aborted before any write: missing codes (see --missing-out)")
+        return 1
+    if dry_run:
+        print("dry run: nothing written")
+        return 0
+    try:
+        counts = write(resolved)
+    except Exception as error:  # any database failure: the transaction is already rolled back
+        logger.error("cie11 import failed: %s", type(error).__name__)
+        print(f"import rolled back, nothing kept: {type(error).__name__}")
+        return 1
+    print(f"inserted={counts['inserted']} updated_skipped={counts['updated_skipped']}")
+    return 0
+
+
 def _real_write(settings: Settings, codes: list[Cie11Code]) -> dict[str, int]:
     engine = create_database_engine(settings)
     try:
@@ -230,9 +349,38 @@ def _real_write(settings: Settings, codes: list[Cie11Code]) -> dict[str, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Import the full WHO ICD-11 catalog.")
-    parser.add_argument("--dry-run", action="store_true", help="fetch and count, write nothing")
+    parser = argparse.ArgumentParser(description="Import WHO ICD-11 codes into catalogo_cie11.")
+    parser.add_argument("--dry-run", action="store_true", help="resolve and count, write nothing")
+    parser.add_argument(
+        "--codes-file",
+        type=Path,
+        help="import only the codes listed here (one per line) instead of the full catalog",
+    )
+    parser.add_argument(
+        "--allow-missing",
+        action="store_true",
+        help="with --codes-file: import the resolved codes even when some are missing",
+    )
+    parser.add_argument(
+        "--missing-out",
+        type=Path,
+        help="with --codes-file: write the missing codes to this file, one per line",
+    )
     args = parser.parse_args(argv)
+    if args.codes_file is None and (args.allow_missing or args.missing_out is not None):
+        parser.error("--allow-missing and --missing-out require --codes-file")
+
+    codes: list[str] | None = None
+    if args.codes_file is not None:
+        # Checked before settings and any network call; the file is not echoed.
+        try:
+            codes = parse_codes_file(args.codes_file)
+        except CodesFileError as error:
+            print(f"codes file rejected: {error} is not a valid ICD-11 code")
+            return 1
+        except (OSError, UnicodeDecodeError) as error:
+            print(f"codes file cannot be read: {type(error).__name__}")
+            return 1
 
     try:
         settings = Settings()
@@ -246,9 +394,19 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     icd = Icd11(settings.icd11_client_id or "", _secret_value(settings.icd11_client_secret))
+    if codes is not None:
+        return run_codes(
+            codes=codes,
+            search=icd.search_ids,
+            fetch=icd.linearization_entity,
+            write=lambda resolved: _real_write(settings, resolved),
+            dry_run=args.dry_run,
+            allow_missing=args.allow_missing,
+            missing_out=args.missing_out,
+        )
     return run(
         fetch=icd.linearization_entity,
-        write=lambda codes: _real_write(settings, codes),
+        write=lambda resolved: _real_write(settings, resolved),
         dry_run=args.dry_run,
     )
 
