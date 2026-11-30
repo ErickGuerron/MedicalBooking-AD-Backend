@@ -84,7 +84,7 @@ def read_fallback_schedules():
     if service is None:
         raise ServiceUnavailable("Fallback reads are not configured on this instance")
     try:
-        schedules = service.schedules_for(
+        read = service.schedules_read(
             actor_id=g.actor_id,
             correlation_id=uuid.uuid4(),
             ip=request.remote_addr,
@@ -93,7 +93,7 @@ def read_fallback_schedules():
         raise Forbidden("Schedules are not available for this account") from error
     except AuditUnavailable as error:
         raise ServiceUnavailable("The read was not served: audit is unavailable") from error
-    return jsonify(medicos=_plain(schedules), fuente="replica"), 200
+    return jsonify(medicos=_plain(read.medicos), fuente=read.fuente), 200
 
 
 def _plain(value: Any) -> Any:
