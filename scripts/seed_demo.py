@@ -532,7 +532,10 @@ def _seed(
     patients = [account for account in accounts if account.role == "PACIENTE"]
     service_id, slots = _seed_schedule(engine, metadata, doctors, days)
     scheduling = app.extensions["medicalbooking.scheduling"]
-    bookings = _book_slots(scheduling, engine, patients, slots, service_id)
+    lead = timedelta(minutes=app.extensions["medicalbooking.settings"].booking_min_lead_minutes)
+    # Slots inside the booking lead time cannot be booked: the demo skips them.
+    not_before = datetime.now(UTC).replace(tzinfo=None) + lead
+    bookings = _book_slots(scheduling, engine, patients, slots, service_id, not_before)
     report = {
         "usuarios": len(accounts),
         "doctores": len(doctors),
@@ -807,13 +810,17 @@ def _book_slots(
     patients: list[Account],
     slots: list[Slot],
     service_id: str,
+    not_before: datetime,
 ) -> int:
     """One booking per patient through SchedulingService.book, so each writes cita.reservada.
 
-    Consultations are booked in the afternoon window, so the demo books afternoon slots only.
+    Consultations are booked in the afternoon window, so the demo books afternoon slots only,
+    and only slots that start after ``not_before`` (naive UTC): the booking lead time.
     """
     afternoon = [
-        slot for slot in slots if franja_of_start((slot.start + BRANCH_OFFSET).time()) == TARDE
+        slot
+        for slot in slots
+        if franja_of_start((slot.start + BRANCH_OFFSET).time()) == TARDE and slot.start > not_before
     ]
     if len(afternoon) < len(patients):
         raise ValueError("not enough afternoon slots for the demo patients; increase --days")
