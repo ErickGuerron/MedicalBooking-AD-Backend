@@ -23,7 +23,6 @@ from medicalbooking.modules.scheduling.domain.clinic_hours import (
     BRANCH_TZ,
     MANANA,
     SLOT_MINUTES,
-    TARDE,
     WorkBlock,
     franja_of_start,
     slot_starts,
@@ -178,7 +177,7 @@ class WorkHoursService:
         """The one-hour slots of the week that starts on `semana`. Writes nothing."""
         _require(actor, PERM_GENERATE_SLOTS)
         doctor, blocks = self._week_inputs(medico_id, semana)
-        return self._slots(blocks, semana, window=TARDE)
+        return self._slots(blocks, semana)
 
     def is_week_confirmed(self, actor: AccessProfile, medico_id: str, semana: date) -> bool:
         """Whether the administrator already generated the slots of that week. Writes nothing."""
@@ -202,7 +201,7 @@ class WorkHoursService:
         doctor, blocks = self._week_inputs(medico_id, semana)
         if not self._store.consultorio_is_active(consultorio_id):
             raise NotFound("Consultorio not found")
-        slots = _keep_selected(self._slots(blocks, semana, window=TARDE), selected)
+        slots = _keep_selected(self._slots(blocks, semana), selected)
         created, existing = self._store.insert_generated_slots(
             doctor.medico_id,
             consultorio_id,

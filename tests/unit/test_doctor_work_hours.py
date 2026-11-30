@@ -206,7 +206,7 @@ def test_an_administrator_cannot_declare_hours_for_a_doctor() -> None:
 NEXT_MONDAY = date(2026, 11, 30)
 
 
-def test_a_doctor_is_offered_consultation_slots_only_in_the_afternoon() -> None:
+def test_a_doctor_is_offered_slots_in_the_morning_and_the_afternoon() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
     store.blocks[medico.medico_id] = [_block(0, "08:00", "10:30"), _block(0, "12:00", "13:00")]
@@ -216,20 +216,21 @@ def test_a_doctor_is_offered_consultation_slots_only_in_the_afternoon() -> None:
     utc_minutes = [
         item.inicio_utc.astimezone(UTC).hour * 60 + item.inicio_utc.minute for item in proposal
     ]
-    # Sample hours (before noon) belong to the laboratory; the 12:00-12:45 steps (UTC 17:00) remain.
-    assert utc_minutes == [1020 + 15 * i for i in range(4)]
-    assert [item.franja for item in proposal] == ["TARDE"] * 4
+    # 08:00-10:15 (UTC 13:00-15:15) then 12:00-12:45 (UTC 17:00-17:45), 15-minute steps.
+    assert utc_minutes == [780 + 15 * i for i in range(10)] + [1020 + 15 * i for i in range(4)]
+    assert [item.franja for item in proposal] == ["MANANA"] * 10 + ["TARDE"] * 4
     assert all(item.fin_utc - item.inicio_utc == timedelta(minutes=15) for item in proposal)
 
 
-def test_a_morning_block_gives_a_doctor_no_slots() -> None:
+def test_a_morning_block_gives_a_doctor_morning_slots() -> None:
     store = FakeHoursStore()
     medico = _doctor(store)
     store.blocks[medico.medico_id] = [_block(0, "09:00", "12:00")]
 
     proposal = _service(store).propose_week(_admin(), medico.medico_id, MONDAY)
 
-    assert proposal == []
+    assert len(proposal) == 12
+    assert {item.franja for item in proposal} == {"MANANA"}
 
 
 def test_a_slot_that_already_started_is_not_proposed() -> None:

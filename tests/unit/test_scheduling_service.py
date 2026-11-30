@@ -345,18 +345,19 @@ MORNING = datetime(2026, 11, 3, 13, 0, tzinfo=UTC)  # 08:00 branch time
 AFTERNOON = datetime(2026, 11, 3, 17, 0, tzinfo=UTC)  # 12:00 branch time
 
 
-def test_a_consultation_cannot_be_booked_into_the_morning_window(store, patient) -> None:
+def test_a_consultation_books_into_the_morning_window(store, patient) -> None:
     store.franjas["servicio-activo"] = "TARDE"
     store.slots["manana"] = MORNING
 
-    with pytest.raises(ValidationFailed):
-        _service(store).book(
-            patient,
-            idempotency_key=KEY,
-            horario_id="manana",
-            servicio_id="servicio-activo",
-            motivo=None,
-        )
+    result = _service(store).book(
+        patient,
+        idempotency_key=KEY,
+        horario_id="manana",
+        servicio_id="servicio-activo",
+        motivo=None,
+    )
+
+    assert result.appointment.estado == "PENDIENTE_PAGO"
 
 
 def test_sample_collection_cannot_be_booked_in_the_afternoon(store, patient) -> None:
