@@ -263,7 +263,11 @@ def _build_payments_webhook(settings: Settings, engine: Any) -> StripeWebhookSer
         else None
     )
     return StripeWebhookService(
-        store=SqlPaymentsStore(engine, clock=lambda: datetime.now(UTC)),
+        store=SqlPaymentsStore(
+            engine,
+            clock=lambda: datetime.now(UTC),
+            payment_cutoff_minutes=settings.booking_min_lead_minutes,
+        ),
         secret=secret,
         clock=lambda: int(datetime.now(UTC).timestamp()),
         after_confirmed=_after_payment_confirmed,
@@ -285,7 +289,7 @@ def build_billing(settings: Settings, engine: Any) -> BillingService:
     """
     gateway = _build_stripe_gateway(settings)
     return BillingService(
-        store=SqlBillingStore(engine),
+        store=SqlBillingStore(engine, payment_cutoff_minutes=settings.booking_min_lead_minutes),
         gateway=gateway,
         clock=lambda: datetime.now(UTC),
         customers=CustomerDirectory(store=SqlStripeCustomerStore(engine), gateway=gateway),

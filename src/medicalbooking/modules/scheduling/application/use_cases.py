@@ -82,8 +82,8 @@ class SchedulingService:
         self._store = store
         self._clock = clock
         self._hold = timedelta(minutes=hold_minutes)
-        # Bookings close this long before a slot starts; the same cut hides the slot from
-        # availability, so a patient is never offered an hour they could not book.
+        # Bookings and payments close this long before a slot starts; the same cut hides the slot
+        # from availability, so a patient is never offered an hour they could not book.
         self._min_lead = timedelta(minutes=min_lead_minutes)
         self._expiry_batch_size = expiry_batch_size
 
@@ -185,9 +185,9 @@ class SchedulingService:
                 servicio_id=servicio_id,
                 motivo=motivo,
                 now=now,
-                # The payment window never outlives the slot: it ends at the hold or at the
-                # start of the visit, whichever comes first.
-                hold_until=min(now + self._hold, slot_start),
+                # Payment closes with booking: the hold ends at its own length or the booking
+                # lead time before the visit starts, whichever comes first.
+                hold_until=min(now + self._hold, slot_start - self._min_lead),
             )
         )
         if outcome.status is ReserveStatus.NO_PATIENT_PROFILE:

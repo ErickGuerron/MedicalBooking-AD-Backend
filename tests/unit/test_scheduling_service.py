@@ -555,3 +555,19 @@ def test_a_hold_that_ends_at_the_slot_start_is_released_then(store, patient) -> 
     released = SchedulingService(store=store, clock=lambda: start, hold_minutes=15)
 
     assert released.expire_overdue_holds() == 1
+
+
+def test_the_payment_window_closes_the_lead_time_before_the_slot(store, patient) -> None:
+    later = _id()
+    start = NOW + timedelta(minutes=20)
+    store.slots[later] = start
+
+    result = _book(_service_with_lead(store, 15), patient, store, horario_id=later)
+
+    assert result.appointment.expiracion_reserva == start - timedelta(minutes=15)
+
+
+def test_a_far_slot_keeps_the_full_payment_hold(store, patient) -> None:
+    result = _book(_service_with_lead(store, 15), patient, store)
+
+    assert result.appointment.expiracion_reserva == NOW + timedelta(minutes=15)
