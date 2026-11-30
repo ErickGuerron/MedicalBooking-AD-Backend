@@ -233,7 +233,9 @@ def _history(
     )
 
 
-def confirm_appointment_of_invoice(conn: Connection, factura_id: str, moment: datetime) -> bool:
+def confirm_appointment_of_invoice(
+    conn: Connection, factura_id: str, moment: datetime, cutoff: timedelta = timedelta(0)
+) -> bool:
     """Move the appointment of a paid invoice from PENDIENTE_PAGO to CONFIRMADA.
 
     Runs inside the caller's payment transaction: the state, ``confirmada_en``, the history row
@@ -257,19 +259,22 @@ def confirm_appointment_of_invoice(conn: Connection, factura_id: str, moment: da
         {"c": str(cita_id), "ahora": moment},
     ).rowcount
     if moved != 1:
-        return _reactivate_expired(conn, cita_id, moment)
+        return _reactivate_expired(conn, cita_id, moment, cutoff)
     appointment_id = _canonical(cita_id)
     _history(conn, appointment_id, None, _BOOKED, "CONFIRMADA", moment)
     emit_cita_snapshot(conn, appointment_id, moment)
     return True
 
 
-def _reactivate_expired(conn: Connection, cita_id: object, moment: datetime) -> bool:
+def _reactivate_expired(
+    conn: Connection, cita_id: object, moment: datetime, cutoff: timedelta = timedelta(0)
+) -> bool:
     """A payment that arrives after its hold ended reactivates the visit, if the slot is still free.
 
-    Only an EXPIRADA appointment is reactivated, and only when its slot is DISPONIBLE and has not
-    started. The conditional claim of the slot is the same guard a booking uses, so a slot another
-    patient took keeps its owner: then nothing changes and this returns False.
+    Only an EXPIRADA appointment is reactivated, and only when its slot is DISPONIBLE and starts
+    more than ``cutoff`` (the booking lead time) after ``moment``. The conditional claim of the
+    slot is the same guard a booking uses, so a slot another patient took keeps its owner: then
+    nothing changes and this returns False.
     """
     row = conn.execute(
         text("SELECT horario_id FROM citas WHERE id = :c AND estado = 'EXPIRADA'"),
@@ -280,9 +285,9 @@ def _reactivate_expired(conn: Connection, cita_id: object, moment: datetime) -> 
     claimed = conn.execute(
         text(
             "UPDATE horarios_disponibles SET estado = 'RESERVADO' "
-            "WHERE id = :h AND estado = 'DISPONIBLE' AND inicio_utc > :ahora"
+            "WHERE id = :h AND estado = 'DISPONIBLE' AND inicio_utc > :limite"
         ),
-        {"h": row.horario_id, "ahora": moment},
+        {"h": row.horario_id, "limite": moment + cutoff},
     ).rowcount
     if claimed != 1:
         return False

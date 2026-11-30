@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -37,8 +37,10 @@ logger = logging.getLogger(__name__)
 
 
 class SqlBillingStore:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, payment_cutoff_minutes: int = 0) -> None:
         self._engine = engine
+        # A late payment reactivates its visit only while the booking lead time is still ahead.
+        self._cutoff = timedelta(minutes=payment_cutoff_minutes)
 
     def find_appointment_billing(self, cita_id: str) -> AppointmentBilling | None:
         with self._engine.connect() as conn:
@@ -364,7 +366,7 @@ class SqlBillingStore:
                 ),
                 {"pago": pago_id, "ahora": _utc_naive(now)},
             )
-            mark_invoice_paid(conn, factura_id, _utc_naive(now))
+            mark_invoice_paid(conn, factura_id, _utc_naive(now), self._cutoff)
             emit_pago_snapshot(conn, pago_id, _utc_naive(now))
 
     def cancel_pending_payment(self, pago_id: str) -> None:
@@ -395,7 +397,9 @@ def _payment(row: Row[Any]) -> PaymentRecord:
     )
 
 
-def mark_invoice_paid(conn: Connection, factura_id: str, moment: datetime) -> None:
+def mark_invoice_paid(
+    conn: Connection, factura_id: str, moment: datetime, cutoff: timedelta = timedelta(0)
+) -> None:
     """The one step both payment-confirmation paths (verified webhook, checkout reconciliation)
     take after the payment is CONFIRMADO: the invoice becomes PAGADA and its appointment
     CONFIRMADA, in the caller's transaction. Guarded, so a repeat changes nothing."""
@@ -403,7 +407,7 @@ def mark_invoice_paid(conn: Connection, factura_id: str, moment: datetime) -> No
         text("UPDATE facturas SET estado = 'PAGADA' WHERE id = :factura AND estado = 'PENDIENTE'"),
         {"factura": factura_id},
     )
-    if not confirm_appointment_of_invoice(conn, factura_id, moment):
+    if not confirm_appointment_of_invoice(conn, factura_id, moment, cutoff):
         logger.warning("appointment of invoice %s was not moved to CONFIRMADA", factura_id)
 
 
