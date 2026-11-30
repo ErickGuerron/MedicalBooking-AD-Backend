@@ -232,6 +232,7 @@ def _build_scheduling(settings: Settings, engine: Any) -> SchedulingService:
         store=SqlSchedulingStore(engine),
         clock=lambda: datetime.now(UTC),
         hold_minutes=settings.appointment_hold_minutes,
+        min_lead_minutes=settings.booking_min_lead_minutes,
     )
 
 
