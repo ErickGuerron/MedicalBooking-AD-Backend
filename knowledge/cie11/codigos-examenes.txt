@@ -1,0 +1,42 @@
+# DRAFT: requires clinician review before any use in the patient clinical history catalog.
+# Source of the analyte groups: the production list of conocimiento_analitos (owner-provided):
+#   Colesterol total (2093-3), Ferritina serica (WHO 2020) (2276-4), Glucosa en plasma en ayunas (1558-6),
+#   Hemoglobina en sangre total (718-7), Hemoglobina glicosilada (HbA1c, NGSP) (4548-4),
+#   Proteina C reactiva (PCR) (1988-5), Triglicéridos (2571-8), Volumen corpuscular medio (VCM) (787-2).
+# Synthetic rows (Glucosa (SINTETICO), Hemoglobina (SINTETICO)) are excluded.
+# The LOINC codes in the group comments are analyte identifiers only; they are NOT ICD-11 codes.
+# NOT VALIDATED CLINICALLY: each code's relevance to its analyte is a draft proposal.
+# Codes were written from memory of the ICD-11 MMS; the WHO codeinfo check (dry run) is the only
+# existence check. A WHO hit does not prove the code fits the exam. Missing codes must be reviewed, not forced in.
+#
+# Seeded: the four codes the importer always requests (not tied to one analyte)
+BA00
+5A10
+5A11
+CA23
+# Hemoglobina en sangre total (718-7): anaemia and blood-count disorders that a low haemoglobin can signal
+3A70
+3B64
+# VCM (787-2): macrocytosis from vitamin B12 and folate deficiency
+3A01
+3A02
+# Ferritina serica (WHO 2020) (2276-4): iron deficiency (low ferritin) and iron overload (high ferritin)
+3A00
+# Glucosa en plasma en ayunas (1558-6): no code. The candidates tried (R73.0, R73.03) are not in the WHO release; none was forced in.
+# Hemoglobina glicosilada (HbA1c, NGSP) (4548-4): gestational diabetes
+JA63
+# Colesterol total (2093-3): dyslipidaemia and atherosclerotic cardiovascular risk
+5C80
+BA41
+BD40
+8B11
+# Triglicéridos (2571-8): hypertriglyceridaemia and metabolic risk
+5B81
+# Proteina C reactiva (PCR) (1988-5): acute infection, sepsis and inflammatory disease
+1G40
+1G41
+CA40
+1B10
+RA01
+FA20
+4A40

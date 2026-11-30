@@ -323,6 +323,17 @@ class Icd11:
                 return code, _strip_markup(entity.get("title", "")), entity_id
         raise ExternalSourceError("ICD-11", "no_code")
 
+    def code_info(self, code: str) -> dict[str, Any]:
+        """WHO codeinfo for an exact code: {"code", "stemId", ...}. A missing code answers 404."""
+        return _request_json(
+            "ICD-11", ICD_RELEASE + "codeinfo/" + urllib.parse.quote(code), self._headers()
+        )
+
+    def linearization_entity(self, url: str) -> dict[str, Any]:
+        """Raw entity JSON of the MMS linearization (child links, theCode). Always https."""
+        _https_only("ICD-11", url)
+        return _request_json("ICD-11", url, self._headers())
+
     def entity(self, entity_id: str) -> IcdEntity:
         """Official page of an entity. The search returns http:// identifiers, which drop the
         token on redirect, so the identifier is always requested over https."""
