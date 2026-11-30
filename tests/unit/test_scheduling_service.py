@@ -478,3 +478,80 @@ def test_a_twenty_minute_sample_must_end_by_noon(store, patient, minute, fits) -
     else:
         with pytest.raises(ValidationFailed):
             book()
+
+
+# ---------- booking lead time and payment window ----------
+
+
+def _service_with_lead(store: FakeStore, minutes: int) -> SchedulingService:
+    return SchedulingService(
+        store=store, clock=lambda: NOW, hold_minutes=15, min_lead_minutes=minutes
+    )
+
+
+def test_booking_inside_the_lead_time_is_rejected_without_reserving(store, patient) -> None:
+    soon = _id()
+    store.slots[soon] = NOW + timedelta(minutes=10)
+
+    with pytest.raises(ValidationFailed, match="15 minutes"):
+        _book(_service_with_lead(store, 15), patient, store, horario_id=soon)
+    assert store.reserve_calls == 0
+
+
+def test_booking_exactly_at_the_lead_time_is_rejected(store, patient) -> None:
+    edge = _id()
+    store.slots[edge] = NOW + timedelta(minutes=15)
+
+    with pytest.raises(ValidationFailed):
+        _book(_service_with_lead(store, 15), patient, store, horario_id=edge)
+
+
+def test_booking_after_the_lead_time_is_accepted(store, patient) -> None:
+    later = _id()
+    store.slots[later] = NOW + timedelta(minutes=20)
+
+    result = _book(_service_with_lead(store, 15), patient, store, horario_id=later)
+
+    assert result.appointment.estado == "PENDIENTE_PAGO"
+
+
+def test_availability_hides_slots_inside_the_lead_time(store, patient) -> None:
+    soon, later = _id(), _id()
+    store.slots[soon] = NOW + timedelta(minutes=10)
+    store.slots[later] = NOW + timedelta(minutes=30)
+
+    offered = _service_with_lead(store, 15).list_availability(patient, NOW, NOW + timedelta(days=7))
+
+    ids = {slot.horario_id for slot in offered}
+    assert later in ids and store.slot_id in ids
+    assert soon not in ids
+
+
+def test_without_lead_time_a_slot_can_be_booked_until_it_starts(store, patient) -> None:
+    soon = _id()
+    store.slots[soon] = NOW + timedelta(minutes=1)
+
+    result = _book(_service(store), patient, store, horario_id=soon)
+
+    assert result.appointment.estado == "PENDIENTE_PAGO"
+
+
+def test_the_payment_window_never_outlives_the_slot(store, patient) -> None:
+    soon = _id()
+    start = NOW + timedelta(minutes=5)
+    store.slots[soon] = start
+
+    result = _book(_service(store), patient, store, horario_id=soon)
+
+    assert result.appointment.expiracion_reserva == start
+
+
+def test_a_hold_that_ends_at_the_slot_start_is_released_then(store, patient) -> None:
+    soon = _id()
+    start = NOW + timedelta(minutes=5)
+    store.slots[soon] = start
+    _book(_service(store), patient, store, horario_id=soon)
+
+    released = SchedulingService(store=store, clock=lambda: start, hold_minutes=15)
+
+    assert released.expire_overdue_holds() == 1

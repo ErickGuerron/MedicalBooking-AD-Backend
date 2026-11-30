@@ -77,10 +77,14 @@ class SchedulingService:
         clock: Callable[[], datetime],
         hold_minutes: int,
         expiry_batch_size: int = EXPIRY_BATCH_SIZE,
+        min_lead_minutes: int = 0,
     ) -> None:
         self._store = store
         self._clock = clock
         self._hold = timedelta(minutes=hold_minutes)
+        # Bookings close this long before a slot starts; the same cut hides the slot from
+        # availability, so a patient is never offered an hour they could not book.
+        self._min_lead = timedelta(minutes=min_lead_minutes)
         self._expiry_batch_size = expiry_batch_size
 
     def expire_overdue_holds(self) -> int:
@@ -108,9 +112,10 @@ class SchedulingService:
     ) -> list[AvailableSlot]:
         _require(actor, PERM_BOOK)
         validate_window(start, end)
-        # Past slots are never offered, even when the window starts in the past.
+        # Past slots, and slots inside the booking lead time, are never offered, even when the
+        # window starts in the past.
         now = self._clock()
-        effective_start = max(start, now)
+        effective_start = max(start, now + self._min_lead)
         if effective_start >= end:
             return []
         # Only sample collection is bound to a window (morning); consultations offer every slot.
@@ -152,6 +157,11 @@ class SchedulingService:
         now = self._clock()
         if slot_start <= now:
             raise ValidationFailed("The schedule slot has already started")
+        if slot_start <= now + self._min_lead:
+            minutes = int(self._min_lead.total_seconds() // 60)
+            raise ValidationFailed(
+                f"Bookings close {minutes} minutes before the schedule slot starts"
+            )
         if not self._store.service_is_active(servicio_id):
             raise NotFound("Medical service not found")
         self._check_franja(servicio_id, slot_start)
@@ -175,7 +185,9 @@ class SchedulingService:
                 servicio_id=servicio_id,
                 motivo=motivo,
                 now=now,
-                hold_until=now + self._hold,
+                # The payment window never outlives the slot: it ends at the hold or at the
+                # start of the visit, whichever comes first.
+                hold_until=min(now + self._hold, slot_start),
             )
         )
         if outcome.status is ReserveStatus.NO_PATIENT_PROFILE:
