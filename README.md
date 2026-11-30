@@ -33,7 +33,8 @@ Defaults target the local development instance.
 | `SQLSERVER_TRUST_SERVER_CERTIFICATE` | `yes` | Local only. Azure SQL: `no` |
 | `JWT_SIGNING_KEY` | none | Required outside `local`/`test`; at least 32 characters |
 | `JWT_ACCESS_TTL_MINUTES` | `15` | Access token lifetime (1 to 60) |
-| `APPOINTMENT_HOLD_MINUTES` | `15` | How long a pending appointment holds its slot (1 to 120) |
+| `APPOINTMENT_HOLD_MINUTES` | `15` | How long a pending appointment holds its slot (1 to 120); never past the slot's start |
+| `BOOKING_MIN_LEAD_MINUTES` | `15` | Bookings close this many minutes before a slot starts (0 to 1440); such slots are not offered |
 | `STRIPE_SECRET_KEY` | none | Stripe secret key for Checkout Sessions. Test key locally, live key only in the production secret store. Without it checkout answers 503 and creates nothing |
 | `STRIPE_WEBHOOK_SECRET` | none | Signing secret of the webhook endpoint. Without it the webhook answers 503 |
 | `STRIPE_PUBLISHABLE_KEY` | none | Publishable key `pk_test_...` (public). Returned with every checkout so the browser can mount the embedded session. Checkout answers 503 without it |
