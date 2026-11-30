@@ -47,6 +47,17 @@ must be reachable from inside the container.
 
 Health probes: `GET /health/live` does not touch the database; `GET /health/ready` does.
 
+### Dependency status
+
+`GET /health/dependencies` (no authentication) always answers HTTP 200 with
+`{"status": "ok" | "degraded", "checks": {"sql", "supabase", "mongo"}}`. Each check is
+`up`, `down`, or `not_configured` (the Supabase reader URL or a MongoDB URI is unset).
+`status` is `degraded` only when a check is `down`; `not_configured` never degrades it.
+Results are cached for 5 seconds. Driver messages, hosts and credentials are never returned.
+
+Load balancer probes must keep using `GET /health/live`. Do not point them at
+`/health/dependencies`: a dependency outage would then mark healthy instances as down.
+
 ## Tests and quality
 
 ```powershell
@@ -124,6 +135,7 @@ SELECT codigo, estado FROM conocimiento_reglas;                           -- rul
 | `import aborted before any write: LOINC code_mismatch` | A code no longer matches the expected name | Review the code in `knowledge/sources.json`; nothing was written |
 | `import rolled back, nothing kept: ImportFailed` | A rule named in the plan does not exist | Fix the rule code; nothing was written |
 | `ICD-11: http_401` | Wrong client id or secret | Regenerate the access key in the ICD API portal |
+| `503 DEPENDENCY_UNAVAILABLE` on `/api/v1/contingencia/horarios-medicos` | MongoDB is unreachable, or the Mongo projection URI is not configured, while Supabase is down. With Supabase down and MongoDB up, the response is served with `fuente: "mongo"` from the last catalog sync, and the audit records `AUTORIZADA_SIN_VERIFICAR_CUENTA` | Check `GET /health/dependencies`; a 503 with Supabase down and no Mongo projection URI is expected |
 
 ### Candidate report and reviewed ranges (E5)
 

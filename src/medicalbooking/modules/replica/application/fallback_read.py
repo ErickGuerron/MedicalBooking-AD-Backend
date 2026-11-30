@@ -19,6 +19,8 @@ from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
+import psycopg
+
 from medicalbooking.modules.scheduling.domain.clinic_hours import BRANCH_TZ
 
 logger = logging.getLogger(__name__)
@@ -66,6 +68,14 @@ class PatientResults:
     orders: tuple[object, ...]
 
 
+@dataclass(frozen=True)
+class SchedulesRead:
+    """The doctors' schedules and the source they were read from: "replica" or "mongo"."""
+
+    fuente: str
+    medicos: list[dict]
+
+
 class AuditSink(Protocol):
     def append(self, record: AuditRecord) -> None: ...
 
@@ -82,6 +92,12 @@ class ReplicaReader(Protocol):
     def doctor_schedules(self, on: date) -> list[dict]: ...
 
 
+class FallbackSchedulesReader(Protocol):
+    """The second source of the schedules: the same information from MongoDB Atlas."""
+
+    def doctor_schedules(self, on: date) -> list[dict]: ...
+
+
 class FallbackReadService:
     def __init__(
         self,
@@ -89,11 +105,13 @@ class FallbackReadService:
         reader: ReplicaReader,
         resolver: PatientResolver,
         clock: Callable[[], datetime],
+        fallback_schedules: FallbackSchedulesReader | None = None,
     ) -> None:
         self._sink = sink
         self._reader = reader
         self._resolver = resolver
         self._clock = clock
+        self._fallback_schedules = fallback_schedules
 
     def results_for(self, actor_id: UUID, correlation_id: UUID, ip: str | None) -> PatientResults:
         try:
@@ -116,16 +134,33 @@ class FallbackReadService:
         return self._reader.results_of(patient_id, actor_id)
 
     def schedules_for(self, actor_id: UUID, correlation_id: UUID, ip: str | None) -> list[dict]:
+        return self.schedules_read(actor_id, correlation_id, ip).medicos
+
+    def schedules_read(self, actor_id: UUID, correlation_id: UUID, ip: str | None) -> SchedulesRead:
         """Doctors' work hours in force today. Staff schedules only: no patient data.
 
         Same order as the results read: the account is checked, the read is audited (a failed
-        audit refuses it), and only then the replica is read.
+        audit refuses it), and only then the schedules are read. The Supabase replica is tried
+        first; only a connection failure there falls back to the MongoDB snapshot, which holds
+        the same information. Any other error propagates unchanged.
+
+        If the account check itself cannot reach Supabase and the MongoDB fallback is configured,
+        the account check is skipped for this read and the audit says so
+        (AUTORIZADA_SIN_VERIFICAR_CUENTA). The audit is still written first and fails closed.
         """
+        account_verified = True
         try:
             self._reader.assert_active(actor_id)
         except AccountNotActive:
             self._audit_denial(actor_id, correlation_id, ip, entidad="horario_trabajo")
             raise
+        except psycopg.OperationalError:
+            # The account check cannot reach Supabase. The JWT signature was already verified and
+            # the schedules are staff data, so the MongoDB fallback serves them, audited as
+            # unverified. Without the fallback the outage is reported as before.
+            if self._fallback_schedules is None:
+                raise
+            account_verified = False
         on = self._clock().astimezone(BRANCH_TZ).date()
         self._sink.append(
             AuditRecord(
@@ -134,12 +169,21 @@ class FallbackReadService:
                 actor_id=str(actor_id),
                 accion="READ_CONTINGENCY",
                 entidad="horario_trabajo",
-                resultado="AUTORIZADA",
+                resultado="AUTORIZADA" if account_verified else "AUTORIZADA_SIN_VERIFICAR_CUENTA",
                 correlation_id=str(correlation_id),
                 ip_origen=ip,
             )
         )
-        return self._reader.doctor_schedules(on)
+        fallback = self._fallback_schedules
+        try:
+            medicos = self._reader.doctor_schedules(on)
+        except psycopg.OperationalError:
+            if fallback is None:
+                raise
+        else:
+            return SchedulesRead(fuente="replica", medicos=medicos)
+        # Outside the except block: the Supabase error is not chained into a MongoDB failure.
+        return SchedulesRead(fuente="mongo", medicos=fallback.doctor_schedules(on))
 
     def _audit_denial(
         self,
