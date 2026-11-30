@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 
 from medicalbooking.shared.domain.errors import ServiceUnavailable
 from medicalbooking.shared.infrastructure.sql_errors import (
+    MAX_ATTEMPTS,
     is_deadlock,
     is_unique_violation,
     retry_on_deadlock,
@@ -76,8 +77,8 @@ def test_persistent_deadlocks_become_a_retryable_503() -> None:
         raise _deadlock()
 
     with pytest.raises(ServiceUnavailable):
-        retry_on_deadlock(work)
-    assert len(attempts) == 2
+        retry_on_deadlock(work, sleep=lambda _seconds: None)
+    assert len(attempts) == MAX_ATTEMPTS
 
 
 def test_non_deadlock_errors_are_not_retried() -> None:
