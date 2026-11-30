@@ -47,7 +47,8 @@ class Settings(BaseSettings):
 
     # How long a pending appointment holds its slot before payment (payment phase, E4).
     appointment_hold_minutes: int = Field(default=15, ge=1, le=120)
-    # A slot can be booked only until this many minutes before it starts (0 = until it starts).
+    # A slot can be booked and paid only until this many minutes before it starts (0 = until it
+    # starts). The payment hold ends by then and a later payment does not reactivate the visit.
     booking_min_lead_minutes: int = Field(default=15, ge=0, le=1440)
     # External knowledge sources (importers only). Secrets never leave Settings in plain text.
     loinc_username: str | None = None
