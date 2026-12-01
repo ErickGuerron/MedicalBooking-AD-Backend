@@ -91,6 +91,16 @@ class ReplicaReader(Protocol):
 
     def doctor_schedules(self, on: date) -> list[dict]: ...
 
+    def services(self) -> list[tuple]: ...
+
+    def specialties(self) -> list[tuple]: ...
+
+    def doctors(self) -> list[tuple]: ...
+
+    def appointments_of(
+        self, patient_id: UUID, usuario_id: UUID, estado: str | None, limit: int, offset: int
+    ) -> list[tuple]: ...
+
 
 class FallbackSchedulesReader(Protocol):
     """The second source of the schedules: the same information from MongoDB Atlas."""
@@ -132,6 +142,53 @@ class FallbackReadService:
             )
         )
         return self._reader.results_of(patient_id, actor_id)
+
+    # ---------- read-only screens: the regular GETs served from the replica ----------
+
+    def assert_active(self, actor_id: UUID) -> None:
+        """The account must be ACTIVO in the replica (catalog reads need no other permission)."""
+        self._reader.assert_active(actor_id)
+
+    def services(self) -> list[tuple]:
+        """Catalog text only, no patient data: not audited."""
+        return self._reader.services()
+
+    def specialties(self) -> list[tuple]:
+        return self._reader.specialties()
+
+    def doctors(self) -> list[tuple]:
+        return self._reader.doctors()
+
+    def appointments_for(
+        self,
+        actor_id: UUID,
+        correlation_id: UUID,
+        ip: str | None,
+        *,
+        estado: str | None,
+        limit: int,
+        offset: int,
+    ) -> list[tuple]:
+        """The patient's own appointments, in the same order as the results read: the account is
+        resolved, the read is audited (a failed audit refuses it), and only then it is served."""
+        try:
+            patient_id = self._resolver.patient_for(actor_id)
+        except (AccessDenied, AccountNotActive):
+            self._audit_denial(actor_id, correlation_id, ip, entidad="citas")
+            raise
+        self._sink.append(
+            AuditRecord(
+                fecha_evento=self._clock(),
+                paciente_id=str(patient_id),
+                actor_id=str(actor_id),
+                accion="READ_CONTINGENCY",
+                entidad="citas",
+                resultado="AUTORIZADA",
+                correlation_id=str(correlation_id),
+                ip_origen=ip,
+            )
+        )
+        return self._reader.appointments_of(patient_id, actor_id, estado, limit, offset)
 
     def schedules_for(self, actor_id: UUID, correlation_id: UUID, ip: str | None) -> list[dict]:
         return self.schedules_read(actor_id, correlation_id, ip).medicos

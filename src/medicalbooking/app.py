@@ -71,6 +71,7 @@ from medicalbooking.modules.replica.infrastructure.factory import (
     ReplicaConfigError,
     build_fallback_read_service,
 )
+from medicalbooking.modules.replica.presentation.read_fallbacks import register_read_fallbacks
 from medicalbooking.modules.replica.presentation.routes import replica_bp
 from medicalbooking.modules.reporting.application.use_cases import ReportingService
 from medicalbooking.modules.reporting.infrastructure.repositories import SqlReportingStore
@@ -89,6 +90,7 @@ from medicalbooking.modules.treatments.presentation.openapi import treatments_fr
 from medicalbooking.modules.treatments.presentation.routes import treatments_bp
 from medicalbooking.shared.domain.errors import AppError
 from medicalbooking.shared.infrastructure.database import create_database_engine
+from medicalbooking.shared.infrastructure.read_fallback import PrimaryBreaker, handler_for
 from medicalbooking.shared.infrastructure.read_only import (
     DEPENDENCY_CODE,
     DEPENDENCY_DETAIL,
@@ -193,8 +195,13 @@ def create_app(
                 reporting_fragment(),
             ],
         )
+    app.extensions["medicalbooking.primary_breaker"] = PrimaryBreaker(
+        settings.read_fallback_window_seconds
+    )
+    register_read_fallbacks()
     _register_error_handlers(app)
     _register_correlation_id(app)
+    _register_primary_breaker(app)
     _register_replica_header(app, settings.replica_id)
     return app
 
@@ -372,6 +379,49 @@ def _problem(status: int, title: str, detail: str, code: str | None = None) -> t
     return response, status
 
 
+# Paths the open breaker never short-circuits: the probes must reach SQL Server (readiness tells
+# when it is back) and the contingency routes never use it.
+_BREAKER_EXEMPT_PREFIXES = (
+    "/health/",
+    "/api/v1/me/resultados-contingencia",
+    "/api/v1/contingencia/",
+)
+
+
+def _replica_fallback() -> Response | tuple[Response, int] | None:
+    """The replica answer for a GET that has one, or None. A replica error is answered as the
+    error it is (403, 503 READ_ONLY_MODE...), never as a 500."""
+    if request.method != "GET":
+        return None
+    handler = handler_for(request.endpoint)
+    if handler is None:
+        return None
+    try:
+        return handler()
+    except AppError as error:
+        return _problem(error.status, error.title, error.detail, error.code)
+    except Exception as error:  # the replica is down too: the read-only notice stands
+        current_app.logger.error("replica fallback failed: %s", type(error).__name__)
+        return _problem(503, "Read-only mode", read_only_detail(request.method), READ_ONLY_CODE)
+
+
+def _register_primary_breaker(app: Flask) -> None:
+    """While the breaker is open, skip SQL Server instead of waiting for its connection timeout:
+    GETs with a replica fallback are served from it, other requests answer 503 at once. When the
+    window ends the next request tries SQL Server again, so the service recovers by itself."""
+
+    @app.before_request
+    def _skip_primary_while_down():
+        if request.method == "OPTIONS" or request.path.startswith(_BREAKER_EXEMPT_PREFIXES):
+            return None
+        if not app.extensions["medicalbooking.primary_breaker"].is_open():
+            return None
+        fallback = _replica_fallback()
+        if fallback is not None:
+            return fallback
+        return _problem(503, "Read-only mode", read_only_detail(request.method), READ_ONLY_CODE)
+
+
 def _register_error_handlers(app: Flask) -> None:
     @app.errorhandler(AppError)
     def _domain_error(error: AppError) -> tuple[Response, int]:
@@ -386,6 +436,10 @@ def _register_error_handlers(app: Flask) -> None:
         if is_database_unavailable(error):
             # Log the exception type only: the driver message carries server and login details.
             app.logger.error("database unavailable: %s", type(error).__name__)
+            app.extensions["medicalbooking.primary_breaker"].trip()
+            fallback = _replica_fallback()
+            if fallback is not None:
+                return fallback
             return _problem(
                 503,
                 "Read-only mode",

@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # A slot can be booked and paid only until this many minutes before it starts (0 = until it
     # starts). The payment hold ends by then and a later payment does not reactivate the visit.
     booking_min_lead_minutes: int = Field(default=15, ge=0, le=1440)
+    # After Azure SQL fails, requests skip it for this many seconds (GETs with a replica fallback
+    # are served from Supabase, the rest answer 503 at once); then it is tried again. 0 = off.
+    read_fallback_window_seconds: int = Field(default=20, ge=0, le=600)
     # External knowledge sources (importers only). Secrets never leave Settings in plain text.
     loinc_username: str | None = None
     loinc_password: SecretStr | None = None

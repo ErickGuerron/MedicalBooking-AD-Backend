@@ -73,6 +73,27 @@ WHERE m.activo AND v.vigente_desde <= %s
 """
 
 
+# Catalog and own appointments for the read-only screens (contingency of the regular GETs).
+# The catalog is public staff/catalog text (RLS reader_all); citas are filtered by RLS reader_own.
+_SERVICES = """
+SELECT id, nombre, duracion_min, precio_base, moneda, especialidad_id, requiere_orden_medica
+FROM replica.servicios WHERE activo ORDER BY nombre, id
+"""
+_SPECIALTIES = "SELECT id, nombre FROM replica.especialidades WHERE activo ORDER BY nombre, id"
+_DOCTORS = (
+    "SELECT id, nombre, apellido FROM replica.medicos WHERE activo ORDER BY apellido, nombre, id"
+)
+_OWN_APPOINTMENTS = """
+SELECT c.id, c.estado, c.inicio, c.fin, c.medico_id, m.nombre, m.apellido,
+       c.consultorio_id, c.consultorio_nombre, c.sede_id, c.sede_nombre
+FROM replica.citas c
+LEFT JOIN replica.medicos m ON m.id = c.medico_id
+WHERE c.paciente_id = %s AND (%s::text IS NULL OR c.estado = %s)
+ORDER BY c.inicio DESC, c.id
+LIMIT %s OFFSET %s
+"""
+
+
 def _authorize(cursor: Any, usuario_id: UUID) -> None:
     """The rule shared by both reads: an active account holding the own-results permission."""
     cursor.execute("SELECT set_config('app.usuario_id', %s, true)", (str(usuario_id),))
@@ -122,6 +143,38 @@ class SupabaseReplicaReader:
             ((str(r[0]), r[1], r[2], r[3], r[4]) for r in rows),
             on=on,
         )
+
+    def services(self) -> list[tuple]:
+        """Active services: (id, nombre, duracion_min, precio_base, moneda, especialidad_id,
+        requiere_orden_medica)."""
+        return self._fetch_all(_SERVICES)
+
+    def specialties(self) -> list[tuple]:
+        """Active specialties: (id, nombre)."""
+        return self._fetch_all(_SPECIALTIES)
+
+    def doctors(self) -> list[tuple]:
+        """Active doctors: (id, nombre, apellido)."""
+        return self._fetch_all(_DOCTORS)
+
+    def appointments_of(
+        self, patient_id: UUID, usuario_id: UUID, estado: str | None, limit: int, offset: int
+    ) -> list[tuple]:
+        """The patient's own appointments, newest first. RLS reader_own filters by the account."""
+        connection = self._connect()
+        with connection.transaction():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('app.paciente_id', %s, true)", (str(patient_id),))
+                _authorize(cursor, usuario_id)
+                cursor.execute(_OWN_APPOINTMENTS, (str(patient_id), estado, estado, limit, offset))
+                return cursor.fetchall()
+
+    def _fetch_all(self, sql: str) -> list[tuple]:
+        connection = self._connect()
+        with connection.transaction():
+            with connection.cursor() as cursor:
+                cursor.execute(sql)
+                return cursor.fetchall()
 
     def results_of(self, patient_id: UUID, usuario_id: UUID) -> PatientResults:
         connection = self._connect()
