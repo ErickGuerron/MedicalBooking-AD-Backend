@@ -15,6 +15,7 @@ from pymongo import MongoClient
 from medicalbooking.config import Settings
 from medicalbooking.modules.replica.application.fallback_read import FallbackReadService
 from medicalbooking.modules.replica.infrastructure.mongo_audit import MongoAuditSink
+from medicalbooking.modules.replica.infrastructure.mongo_fallback_reader import MongoFallbackReader
 from medicalbooking.modules.replica.infrastructure.mongo_schedules_reader import MongoScheduleReader
 from medicalbooking.modules.replica.infrastructure.supabase_reader import SupabaseReplicaReader
 
@@ -47,19 +48,23 @@ def build_fallback_read_service(settings: Settings) -> FallbackReadService:
     audit_collection = MongoClient(audit_uri, connect=False)[database][AUDIT_COLLECTION]
     reader = SupabaseReplicaReader(lambda: psycopg.connect(reader_url, connect_timeout=15))
 
-    # The schedules fallback reads the declared-hours snapshot with the projection role, the one
-    # that writes it: the audit role is insert-only. Without it, a Supabase outage stays a 503.
+    # The MongoDB fallbacks (schedules, catalog, own appointments) read the snapshot with the
+    # projection role, the one that writes it: the audit role is insert-only. Without it, a
+    # Supabase outage stays a 503.
     fallback_schedules = None
+    fallback_screens = None
     projection_secret = settings.mongodb_projection_uri
     if projection_secret is not None:
         projection_client = MongoClient(
             projection_secret.get_secret_value(), connect=False, serverSelectionTimeoutMS=5000
         )
         fallback_schedules = MongoScheduleReader(projection_client[database])
+        fallback_screens = MongoFallbackReader(projection_client[database])
     return FallbackReadService(
         sink=MongoAuditSink(audit_collection),
         reader=reader,
         resolver=reader,
         clock=lambda: datetime.now(UTC),
         fallback_schedules=fallback_schedules,
+        fallback_screens=fallback_screens,
     )

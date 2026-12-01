@@ -21,8 +21,8 @@ from flask import Response
 
 FallbackHandler = Callable[[], Response]
 
+# Says where a fallback answer was read from: "replica" (Supabase) or "mongo" (MongoDB Atlas).
 DATA_SOURCE_HEADER = "X-Data-Source"
-REPLICA_SOURCE = "replica"
 
 _FALLBACKS: dict[str, FallbackHandler] = {}
 
