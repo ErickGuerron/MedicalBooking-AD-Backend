@@ -1,0 +1,37 @@
+# Read fallback while Azure SQL is down
+
+When the primary database is unreachable, the API stays in read-only mode: every write answers
+`503 READ_ONLY_MODE`. Since 1.4.5, the most used reads keep working from the replicas, through the
+**same endpoints**, so the Flutter portal and the Angular system need no change.
+
+| Endpoint | Who | Served from | Audited |
+|---|---|---|---|
+| `GET /api/v1/public/services` | anyone | replica | no (catalog text) |
+| `GET /api/v1/services` | valid JWT, account `ACTIVO` in the replica | replica | no |
+| `GET /api/v1/specialties` | valid JWT, account `ACTIVO` | replica | no |
+| `GET /api/v1/doctors` | valid JWT, account `ACTIVO` | replica | no |
+| `GET /api/v1/appointments` | a patient (own appointments only, RLS) | replica | yes, before the read; refused if the audit fails |
+| `GET /api/v1/me/resultados-contingencia` | a patient (own results) | replica | yes |
+| `GET /api/v1/contingencia/horarios-medicos` | any active account | replica, then MongoDB | yes |
+
+Every response served from a replica carries the header `X-Data-Source` (`replica`, or `mongo`
+when MongoDB Atlas is the source). Other GETs, and any doctor or administrator listing that is not
+replicated, keep answering `503 READ_ONLY_MODE`.
+
+## Breaker and recovery
+
+The first request that cannot reach Azure SQL opens a breaker for `READ_FALLBACK_WINDOW_SECONDS`
+(default 20). While it is open, requests do not wait for the ODBC connection timeout again
+(17 to 35 seconds each in the experiments): GETs with a fallback go straight to the replica and
+the rest answer 503 at once. When the window ends, the next request tries Azure SQL again; if it
+answers, the service is back to normal with no restart. Each Gunicorn worker keeps its own breaker.
+`/health/live`, `/health/ready` and the contingency routes are never short-circuited, so readiness
+still reports the real state of the database.
+
+## Known limits
+
+- Sign-in needs Azure SQL (it records security events), so only sessions opened before the outage
+  can read during it.
+- The doctor-specialty link and `medicos.duracion_cita_min` are not replicated: during the outage
+  `GET /doctors` is not filtered by specialty and reports the schema default of 30 minutes.
+- Availability, booking, payments, laboratory and administration screens are not replicated.
