@@ -8,6 +8,11 @@ Order of a fallback read, and why:
 
 A denied request is never audited as authorized. Only identifiers and the outcome are
 audited, never clinical values.
+
+Second source. When the Supabase replica itself cannot be reached (a connection failure, never
+any other error) and the MongoDB reader is configured, the read-only screens are served from the
+MongoDB Atlas snapshot and say so (fuente "mongo"). Once a request has found Supabase unreachable,
+its remaining reads go straight to MongoDB instead of waiting for a second connection timeout.
 """
 
 from __future__ import annotations
@@ -76,6 +81,24 @@ class SchedulesRead:
     medicos: list[dict]
 
 
+REPLICA_SOURCE = "replica"
+MONGO_SOURCE = "mongo"
+
+# Audit outcomes beyond AUTORIZADA / DENEGADA: how far the account could be verified.
+UNVERIFIED = "AUTORIZADA_SIN_VERIFICAR_CUENTA"
+VERIFIED_IN_MONGO = "AUTORIZADA_VERIFICADA_EN_MONGO"
+
+CATALOGS = ("servicios", "especialidades", "medicos")
+
+
+@dataclass(frozen=True)
+class SourcedRows:
+    """Rows of a read-only screen and the source they were read from: "replica" or "mongo"."""
+
+    fuente: str
+    rows: list[tuple]
+
+
 class AuditSink(Protocol):
     def append(self, record: AuditRecord) -> None: ...
 
@@ -108,6 +131,29 @@ class FallbackSchedulesReader(Protocol):
     def doctor_schedules(self, on: date) -> list[dict]: ...
 
 
+class FallbackScreensReader(Protocol):
+    """The second source of the read-only screens: the MongoDB Atlas snapshot.
+
+    ``account_active`` answers True (ACTIVO), False (another state, or deleted) or None (the
+    snapshot holds nothing about the account). ``patient_for`` raises AccountNotActive or
+    AccessDenied unless the snapshot holds the account as ACTIVO with exactly one patient.
+    """
+
+    def account_active(self, usuario_id: UUID) -> bool | None: ...
+
+    def patient_for(self, usuario_id: UUID) -> UUID: ...
+
+    def services(self) -> list[tuple]: ...
+
+    def specialties(self) -> list[tuple]: ...
+
+    def doctors(self) -> list[tuple]: ...
+
+    def appointments_of(
+        self, patient_id: UUID, estado: str | None, limit: int, offset: int
+    ) -> list[tuple]: ...
+
+
 class FallbackReadService:
     def __init__(
         self,
@@ -116,12 +162,14 @@ class FallbackReadService:
         resolver: PatientResolver,
         clock: Callable[[], datetime],
         fallback_schedules: FallbackSchedulesReader | None = None,
+        fallback_screens: FallbackScreensReader | None = None,
     ) -> None:
         self._sink = sink
         self._reader = reader
         self._resolver = resolver
         self._clock = clock
         self._fallback_schedules = fallback_schedules
+        self._fallback_screens = fallback_screens
 
     def results_for(self, actor_id: UUID, correlation_id: UUID, ip: str | None) -> PatientResults:
         try:
@@ -145,19 +193,68 @@ class FallbackReadService:
 
     # ---------- read-only screens: the regular GETs served from the replica ----------
 
-    def assert_active(self, actor_id: UUID) -> None:
-        """The account must be ACTIVO in the replica (catalog reads need no other permission)."""
-        self._reader.assert_active(actor_id)
+    def catalog_read(
+        self,
+        catalog: str,
+        actor_id: UUID | None,
+        correlation_id: UUID,
+        ip: str | None,
+    ) -> SourcedRows:
+        """One catalog ("servicios", "especialidades", "medicos"): catalog text and staff names,
+        no patient data. ``actor_id`` None is the public services list, which needs no session.
 
-    def services(self) -> list[tuple]:
-        """Catalog text only, no patient data: not audited."""
-        return self._reader.services()
+        A verified read is not audited, like the catalog in SQL Server. With an actor, the
+        account must be ACTIVO in the replica (AccountNotActive otherwise). When Supabase cannot
+        be reached, the account is checked in the MongoDB snapshot instead: ACTIVO there serves
+        the read; another state or a deleted account is refused like in the replica. When the
+        snapshot holds nothing about the account, the schedules rule applies (the JWT signature
+        was verified and the data is not personal): the read is served, audited first as
+        AUTORIZADA_SIN_VERIFICAR_CUENTA, and refused if that audit cannot be written.
+        """
+        if catalog not in CATALOGS:
+            raise ValueError(f"unknown catalog {catalog!r}")
+        mongo: FallbackScreensReader | None = None
+        if actor_id is not None:
+            mongo = self._catalog_access(actor_id, correlation_id, ip, catalog)
+        if mongo is None:
+            try:
+                return SourcedRows(REPLICA_SOURCE, _catalog_rows(self._reader, catalog))
+            except psycopg.OperationalError:
+                if self._fallback_screens is None:
+                    raise
+                mongo = self._fallback_screens
+        # Outside the except block: the Supabase error is not chained into a MongoDB failure.
+        return SourcedRows(MONGO_SOURCE, _catalog_rows(mongo, catalog))
 
-    def specialties(self) -> list[tuple]:
-        return self._reader.specialties()
-
-    def doctors(self) -> list[tuple]:
-        return self._reader.doctors()
+    def _catalog_access(
+        self, actor_id: UUID, correlation_id: UUID, ip: str | None, catalog: str
+    ) -> FallbackScreensReader | None:
+        """Check the account for a catalog read. None: verified in the replica. Otherwise the
+        MongoDB reader that must serve the read, because Supabase could not be reached."""
+        try:
+            self._reader.assert_active(actor_id)
+            return None
+        except psycopg.OperationalError:
+            if self._fallback_screens is None:
+                raise
+            mongo = self._fallback_screens
+        verdict = mongo.account_active(actor_id)
+        if verdict is False:
+            raise AccountNotActive("account not active in the MongoDB snapshot")
+        if verdict is None:
+            self._sink.append(
+                AuditRecord(
+                    fecha_evento=self._clock(),
+                    paciente_id=None,
+                    actor_id=str(actor_id),
+                    accion="READ_CONTINGENCY",
+                    entidad=catalog,
+                    resultado=UNVERIFIED,
+                    correlation_id=str(correlation_id),
+                    ip_origen=ip,
+                )
+            )
+        return mongo
 
     def appointments_for(
         self,
@@ -169,13 +266,45 @@ class FallbackReadService:
         limit: int,
         offset: int,
     ) -> list[tuple]:
+        return self.appointments_read(
+            actor_id, correlation_id, ip, estado=estado, limit=limit, offset=offset
+        ).rows
+
+    def appointments_read(
+        self,
+        actor_id: UUID,
+        correlation_id: UUID,
+        ip: str | None,
+        *,
+        estado: str | None,
+        limit: int,
+        offset: int,
+    ) -> SourcedRows:
         """The patient's own appointments, in the same order as the results read: the account is
-        resolved, the read is audited (a failed audit refuses it), and only then it is served."""
+        resolved, the read is audited (a failed audit refuses it), and only then it is served.
+
+        Personal data, so MongoDB is never a shortcut around the account check: when Supabase
+        cannot be reached, the account must be ACTIVO in the MongoDB snapshot and own exactly one
+        patient there, or the read is refused and audited as DENEGADA, like in the replica. The
+        snapshot holds no role permissions, so the audit records the check that was possible
+        (AUTORIZADA_VERIFICADA_EN_MONGO). Only that patient's appointments are read.
+        """
+        mongo: FallbackScreensReader | None = None
         try:
             patient_id = self._resolver.patient_for(actor_id)
         except (AccessDenied, AccountNotActive):
             self._audit_denial(actor_id, correlation_id, ip, entidad="citas")
             raise
+        except psycopg.OperationalError:
+            if self._fallback_screens is None:
+                raise
+            mongo = self._fallback_screens
+        if mongo is not None:
+            try:
+                patient_id = mongo.patient_for(actor_id)
+            except (AccessDenied, AccountNotActive):
+                self._audit_denial(actor_id, correlation_id, ip, entidad="citas")
+                raise
         self._sink.append(
             AuditRecord(
                 fecha_evento=self._clock(),
@@ -183,12 +312,21 @@ class FallbackReadService:
                 actor_id=str(actor_id),
                 accion="READ_CONTINGENCY",
                 entidad="citas",
-                resultado="AUTORIZADA",
+                resultado="AUTORIZADA" if mongo is None else VERIFIED_IN_MONGO,
                 correlation_id=str(correlation_id),
                 ip_origen=ip,
             )
         )
-        return self._reader.appointments_of(patient_id, actor_id, estado, limit, offset)
+        if mongo is None:
+            try:
+                rows = self._reader.appointments_of(patient_id, actor_id, estado, limit, offset)
+            except psycopg.OperationalError:
+                if self._fallback_screens is None:
+                    raise
+                mongo = self._fallback_screens
+            else:
+                return SourcedRows(REPLICA_SOURCE, rows)
+        return SourcedRows(MONGO_SOURCE, mongo.appointments_of(patient_id, estado, limit, offset))
 
     def schedules_for(self, actor_id: UUID, correlation_id: UUID, ip: str | None) -> list[dict]:
         return self.schedules_read(actor_id, correlation_id, ip).medicos
@@ -266,3 +404,12 @@ class FallbackReadService:
         except AuditUnavailable as error:
             # The refusal stands. Log the error type only: the gap must be visible.
             logger.error("denial not audited: %s", type(error).__name__)
+
+
+def _catalog_rows(source: ReplicaReader | FallbackScreensReader, catalog: str) -> list[tuple]:
+    """The same three catalog queries exist on both sources, with the same row shapes."""
+    if catalog == "servicios":
+        return source.services()
+    if catalog == "especialidades":
+        return source.specialties()
+    return source.doctors()

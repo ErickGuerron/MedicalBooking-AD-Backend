@@ -17,6 +17,7 @@ from medicalbooking.config import Settings
 from medicalbooking.modules.replica.application.fallback_read import (
     AccessDenied,
     AccountNotActive,
+    SourcedRows,
 )
 from medicalbooking.shared.infrastructure.read_fallback import PrimaryBreaker, register
 
@@ -39,39 +40,39 @@ class FakeReplica:
         self.patient = True
         self.audited: list[UUID] = []
 
-    def assert_active(self, actor_id: UUID) -> None:
-        if not self.active:
+    def catalog_read(self, catalog, actor_id, correlation_id, ip) -> SourcedRows:
+        if actor_id is not None and not self.active:
             raise AccountNotActive("blocked")
+        rows = {
+            "servicios": [(uuid4(), "Consulta médica", 30, Decimal("25.00"), "USD ", 1, False)],
+            "especialidades": [(1, "Medicina general")],
+            "medicos": [(uuid4(), "Bernardo", "Arriaga")],
+        }[catalog]
+        return SourcedRows("replica", rows)
 
-    def services(self) -> list[tuple]:
-        return [(uuid4(), "Consulta médica", 30, Decimal("25.00"), "USD ", 1, False)]
-
-    def specialties(self) -> list[tuple]:
-        return [(1, "Medicina general")]
-
-    def doctors(self) -> list[tuple]:
-        return [(uuid4(), "Bernardo", "Arriaga")]
-
-    def appointments_for(self, actor_id, correlation_id, ip, *, estado, limit, offset):
+    def appointments_read(self, actor_id, correlation_id, ip, *, estado, limit, offset):
         if not self.patient:
             raise AccessDenied("not a patient")
         self.audited.append(actor_id)
         start = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
-        return [
-            (
-                uuid4(),
-                "CONFIRMADA",
-                start,
-                start,
-                uuid4(),
-                "Bernardo",
-                "Arriaga",
-                None,
-                None,
-                None,
-                None,
-            )
-        ]
+        return SourcedRows(
+            "replica",
+            [
+                (
+                    uuid4(),
+                    "CONFIRMADA",
+                    start,
+                    start,
+                    uuid4(),
+                    "Bernardo",
+                    "Arriaga",
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            ],
+        )
 
 
 class FakeVerifier:
