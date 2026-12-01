@@ -101,6 +101,14 @@ class ReplicaReader(Protocol):
         self, patient_id: UUID, usuario_id: UUID, estado: str | None, limit: int, offset: int
     ) -> list[tuple]: ...
 
+    def own_account(self, usuario_id: UUID) -> dict: ...
+
+    def latest_payment_of_invoice(self, usuario_id: UUID, factura_id: UUID) -> tuple | None: ...
+
+    def latest_refund_of_payment(
+        self, usuario_id: UUID, pago_id: UUID
+    ) -> tuple[bool, str | None]: ...
+
 
 class FallbackSchedulesReader(Protocol):
     """The second source of the schedules: the same information from MongoDB Atlas."""
@@ -189,6 +197,43 @@ class FallbackReadService:
             )
         )
         return self._reader.appointments_of(patient_id, actor_id, estado, limit, offset)
+
+    def own_account(self, actor_id: UUID) -> dict:
+        """The caller's roles, permissions and (for a patient) name, for GET /me."""
+        return self._reader.own_account(actor_id)
+
+    def checkout_status_for(
+        self, actor_id: UUID, correlation_id: UUID, ip: str | None, factura_id: UUID
+    ) -> tuple | None:
+        """Newest payment of an own invoice. Audited before the read; a failed audit refuses it."""
+        self._audit_billing(actor_id, correlation_id, ip)
+        return self._reader.latest_payment_of_invoice(actor_id, factura_id)
+
+    def refund_status_for(
+        self, actor_id: UUID, correlation_id: UUID, ip: str | None, pago_id: UUID
+    ) -> tuple[bool, str | None]:
+        """Newest refund of an own payment. Audited before the read; a failed audit refuses it."""
+        self._audit_billing(actor_id, correlation_id, ip)
+        return self._reader.latest_refund_of_payment(actor_id, pago_id)
+
+    def _audit_billing(self, actor_id: UUID, correlation_id: UUID, ip: str | None) -> None:
+        try:
+            self._reader.assert_active(actor_id)
+        except AccountNotActive:
+            self._audit_denial(actor_id, correlation_id, ip, entidad="pagos")
+            raise
+        self._sink.append(
+            AuditRecord(
+                fecha_evento=self._clock(),
+                paciente_id=None,
+                actor_id=str(actor_id),
+                accion="READ_CONTINGENCY",
+                entidad="pagos",
+                resultado="AUTORIZADA",
+                correlation_id=str(correlation_id),
+                ip_origen=ip,
+            )
+        )
 
     def schedules_for(self, actor_id: UUID, correlation_id: UUID, ip: str | None) -> list[dict]:
         return self.schedules_read(actor_id, correlation_id, ip).medicos

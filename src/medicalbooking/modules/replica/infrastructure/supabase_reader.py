@@ -93,6 +93,37 @@ ORDER BY c.inicio DESC, c.id
 LIMIT %s OFFSET %s
 """
 
+# Own account and own billing for the read-only screens. pacientes is visible through reader_self
+# (app.usuario_id); facturas, pagos and reembolsos through reader_own on the same setting.
+_OWN_ROLES = """
+SELECT r.nombre FROM replica.usuarios_roles ur JOIN replica.roles r ON r.id = ur.rol_id
+WHERE ur.usuario_id = %s ORDER BY r.nombre
+"""
+_OWN_PERMISSIONS = """
+SELECT DISTINCT p.codigo FROM replica.usuarios_roles ur
+JOIN replica.roles_permisos rp ON rp.rol_id = ur.rol_id
+JOIN replica.permisos p ON p.id = rp.permiso_id
+WHERE ur.usuario_id = %s ORDER BY p.codigo
+"""
+_OWN_PATIENT_NAME = "SELECT nombre, apellido FROM replica.pacientes WHERE usuario_id = %s LIMIT 1"
+_LATEST_PAYMENT_OF_INVOICE = """
+SELECT p.id, p.estado FROM replica.pagos p WHERE p.factura_id = %s
+ORDER BY p.creado_en DESC, p.id LIMIT 1
+"""
+_PAYMENT_VISIBLE = "SELECT 1 FROM replica.pagos WHERE id = %s"
+_LATEST_REFUND = """
+SELECT estado FROM replica.reembolsos WHERE pago_id = %s ORDER BY solicitado_en DESC, id LIMIT 1
+"""
+
+
+def _active_session(cursor: Any, usuario_id: UUID) -> None:
+    """Bind the account to the RLS session and require it to be ACTIVO in the replica."""
+    cursor.execute("SELECT set_config('app.usuario_id', %s, true)", (str(usuario_id),))
+    cursor.execute(_ACCOUNT_STATE, (str(usuario_id),))
+    account = cursor.fetchone()
+    if account is None or account[0] != "ACTIVO":
+        raise AccountNotActive("account not active in the replica")
+
 
 def _authorize(cursor: Any, usuario_id: UUID) -> None:
     """The rule shared by both reads: an active account holding the own-results permission."""
@@ -168,6 +199,48 @@ class SupabaseReplicaReader:
                 _authorize(cursor, usuario_id)
                 cursor.execute(_OWN_APPOINTMENTS, (str(patient_id), estado, estado, limit, offset))
                 return cursor.fetchall()
+
+    def own_account(self, usuario_id: UUID) -> dict[str, Any]:
+        """Roles, permission codes and, for a patient, the name. Raises for an inactive account."""
+        connection = self._connect()
+        with connection.transaction():
+            with connection.cursor() as cursor:
+                _active_session(cursor, usuario_id)
+                cursor.execute(_OWN_ROLES, (str(usuario_id),))
+                roles = [row[0] for row in cursor.fetchall()]
+                cursor.execute(_OWN_PERMISSIONS, (str(usuario_id),))
+                permissions = [row[0] for row in cursor.fetchall()]
+                cursor.execute(_OWN_PATIENT_NAME, (str(usuario_id),))
+                name = cursor.fetchone()
+        return {
+            "roles": roles,
+            "permissions": permissions,
+            "nombre": name[0] if name else None,
+            "apellido": name[1] if name else None,
+        }
+
+    def latest_payment_of_invoice(self, usuario_id: UUID, factura_id: UUID) -> tuple | None:
+        """(pago id, estado) of the newest payment of an own invoice; None when there is none
+        or the invoice is not the caller's (RLS hides it)."""
+        connection = self._connect()
+        with connection.transaction():
+            with connection.cursor() as cursor:
+                _active_session(cursor, usuario_id)
+                cursor.execute(_LATEST_PAYMENT_OF_INVOICE, (str(factura_id),))
+                return cursor.fetchone()
+
+    def latest_refund_of_payment(self, usuario_id: UUID, pago_id: UUID) -> tuple[bool, str | None]:
+        """(the payment is the caller's, estado of its newest refund or None)."""
+        connection = self._connect()
+        with connection.transaction():
+            with connection.cursor() as cursor:
+                _active_session(cursor, usuario_id)
+                cursor.execute(_PAYMENT_VISIBLE, (str(pago_id),))
+                if cursor.fetchone() is None:
+                    return False, None
+                cursor.execute(_LATEST_REFUND, (str(pago_id),))
+                row = cursor.fetchone()
+        return True, row[0] if row else None
 
     def _fetch_all(self, sql: str) -> list[tuple]:
         connection = self._connect()

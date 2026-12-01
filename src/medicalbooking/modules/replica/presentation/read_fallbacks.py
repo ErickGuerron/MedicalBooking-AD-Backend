@@ -20,6 +20,7 @@ from uuid import UUID
 
 from flask import Response, current_app, jsonify, request
 
+from medicalbooking.modules.payments.domain.checkout_retry import MAX_CHECKOUT_RETRIES
 from medicalbooking.modules.replica.application.fallback_read import (
     AccessDenied,
     AccountNotActive,
@@ -32,6 +33,7 @@ from medicalbooking.modules.scheduling.domain.policies import (
 )
 from medicalbooking.shared.domain.errors import (
     Forbidden,
+    NotFound,
     ServiceUnavailable,
     Unauthenticated,
     ValidationFailed,
@@ -212,6 +214,80 @@ def _appointment_json(row: tuple) -> dict[str, Any]:
     return item
 
 
+def own_profile() -> Response:
+    """GET /me: roles and permissions from the replica. The e-mail is not replicated; the portal
+    keeps the one it signed in with."""
+    actor_id = _actor_id()
+    try:
+        account = _service().own_account(actor_id)
+    except AccountNotActive as error:
+        raise Forbidden("Access to this resource is not allowed") from error
+    return _replica(
+        {
+            "id": str(actor_id),
+            "roles": account["roles"],
+            "permissions": account["permissions"],
+            "nombre": account["nombre"],
+            "apellido": account["apellido"],
+            "correo": None,
+        }
+    )
+
+
+def _uuid_arg(raw: str, missing: str) -> UUID:
+    try:
+        return UUID(raw)
+    except ValueError as error:
+        raise NotFound(missing) from error
+
+
+def checkout_status() -> Response:
+    """GET /invoices/<id>/checkout-status: the newest payment of an own invoice. The retry
+    bookkeeping is not replicated, so it reads as no retries pending."""
+    missing = "This invoice has no checkout attempt"
+    factura_id = _uuid_arg(request.view_args["factura_id"], missing)
+    actor_id = _actor_id()
+    try:
+        row = _service().checkout_status_for(
+            actor_id, uuid.uuid4(), request.remote_addr, factura_id
+        )
+    except AccountNotActive as error:
+        raise Forbidden("Access to this resource is not allowed") from error
+    except AuditUnavailable as error:
+        raise ServiceUnavailable("The read was not served: audit is unavailable") from error
+    if row is None:
+        raise NotFound(missing)
+    pago_id, estado = row
+    return _replica(
+        {
+            "pago_id": _id(pago_id),
+            "estado": estado,
+            "reintentos_realizados": 0,
+            "reintentos_maximos": MAX_CHECKOUT_RETRIES,
+            "reintentos_agotados": False,
+            "ultimo_error_codigo": None,
+            "proximo_reintento_en": None,
+        }
+    )
+
+
+def refund_status() -> Response:
+    """GET /payments/<id>/refund-status: the newest refund of an own payment (null: none)."""
+    pago_id = _uuid_arg(request.view_args["pago_id"], "This payment does not exist")
+    actor_id = _actor_id()
+    try:
+        owned, estado = _service().refund_status_for(
+            actor_id, uuid.uuid4(), request.remote_addr, pago_id
+        )
+    except AccountNotActive as error:
+        raise Forbidden("Access to this resource is not allowed") from error
+    except AuditUnavailable as error:
+        raise ServiceUnavailable("The read was not served: audit is unavailable") from error
+    if not owned:
+        raise Forbidden("Access to this resource is not allowed")
+    return _replica({"estado": estado})
+
+
 def register_read_fallbacks() -> None:
     """Endpoint names are ``blueprint.function`` of the regular routes."""
     register("catalog.list_public_services", public_services)
@@ -219,3 +295,6 @@ def register_read_fallbacks() -> None:
     register("catalog.list_specialties", specialties)
     register("catalog.list_doctors", doctors)
     register("scheduling.list_appointments", own_appointments)
+    register("identity.me", own_profile)
+    register("payments.checkout_status", checkout_status)
+    register("payments.refund_status", refund_status)
